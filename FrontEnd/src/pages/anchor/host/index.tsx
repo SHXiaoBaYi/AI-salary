@@ -1,16 +1,12 @@
 import { memo, useRef, useState } from 'react';
 import type { ActionType, ProColumnType } from '@ant-design/pro-components';
-import { App, Form, Input, Modal, Select, Switch, Tag } from 'antd';
+import { App, Form, Input, Modal, Switch, Tag } from 'antd';
 import BaseProTable from '@/components/BaseProTable';
 import ActionButtons from '@/components/Buttons/ActionButtons';
 import PermissionButton from '@/components/Buttons/PermissionButton';
 import tools from '@/utils/tools';
 import { deleteAncAnchorApi, pageAncAnchorsApi, saveAncAnchorApi, type AncAnchor } from '@/api/payroll';
-
-const CHANNELS = [
-  { label: '抖音小时达', value: 'hour' },
-  { label: '抖音旗舰店', value: 'flagship' },
-];
+import { AnchorExcelButton } from '@/pages/anchor/excel';
 
 const STATUS_OPTIONS = [
   { label: '正常', value: 0 },
@@ -29,10 +25,6 @@ const AnchorHostPage = memo(function AnchorHostPage() {
     setEditing(row ?? null);
     form.setFieldsValue({
       anchorName: row?.anchorName || '',
-      douyinId: row?.douyinId || '',
-      douyinNickname: row?.douyinNickname || '',
-      channelCode: row?.channelCode || 'hour',
-      shopName: row?.shopName || '',
       phone: row?.phone || '',
       status: row ? row.status === 0 : true,
       remark: row?.remark || '',
@@ -47,10 +39,6 @@ const AnchorHostPage = memo(function AnchorHostPage() {
       await saveAncAnchorApi({
         id: editing?.id,
         anchorName: values.anchorName,
-        douyinId: values.douyinId,
-        douyinNickname: values.douyinNickname,
-        channelCode: values.channelCode,
-        shopName: values.shopName,
         phone: values.phone,
         status: values.status ? 0 : 1,
         remark: values.remark,
@@ -89,18 +77,7 @@ const AnchorHostPage = memo(function AnchorHostPage() {
       ),
     },
     { title: '主播', dataIndex: 'anchorName', ellipsis: true },
-    { title: '达人ID', dataIndex: 'douyinId', width: 160 },
-    { title: '达人昵称', dataIndex: 'douyinNickname', search: false, ellipsis: true },
-    {
-      title: '渠道',
-      dataIndex: 'channelCode',
-      width: 130,
-      valueType: 'select',
-      fieldProps: { options: CHANNELS, allowClear: true },
-      render: (_, row) => row.channelLabel || row.channelCode,
-    },
-    { title: '店铺', dataIndex: 'shopName', search: false, ellipsis: true },
-    { title: '手机', dataIndex: 'phone', width: 130, search: false },
+    { title: '手机', dataIndex: 'phone', width: 140, search: false },
     {
       title: '状态',
       dataIndex: 'status',
@@ -118,9 +95,14 @@ const AnchorHostPage = memo(function AnchorHostPage() {
         rowKey='id'
         actionRef={actionRef}
         columns={columns}
-        scroll={{ x: 1100 }}
+        scroll={{ x: 800 }}
         headerTitle='主播管理'
         toolBarRender={() => [
+          <AnchorExcelButton
+            key='import'
+            kind='host'
+            onDone={() => actionRef.current?.reload()}
+          />,
           <PermissionButton
             key='add'
             perm='payroll:anchor:edit'
@@ -155,36 +137,7 @@ const AnchorHostPage = memo(function AnchorHostPage() {
           >
             <Input maxLength={50} />
           </Form.Item>
-          <Form.Item
-            name='douyinId'
-            label='达人ID'
-            rules={[{ required: true, message: '请填写达人ID' }]}
-            extra='订单上的达人ID对上这里，销售明细就归到这个人。'
-          >
-            <Input maxLength={32} />
-          </Form.Item>
-          <Form.Item
-            name='douyinNickname'
-            label='达人昵称'
-          >
-            <Input maxLength={80} />
-          </Form.Item>
-          <Form.Item
-            name='channelCode'
-            label='渠道'
-            rules={[{ required: true, message: '请选择渠道' }]}
-          >
-            <Select options={CHANNELS} />
-          </Form.Item>
-          <Form.Item
-            name='shopName'
-            label='店铺'
-          >
-            <Input
-              maxLength={80}
-              placeholder='小时达店铺或旗舰店名称'
-            />
-          </Form.Item>
+          <p className='mb-3 text-sm text-neutral-500'>主播不挂渠道。小时达还是旗舰店，在排班里选。</p>
           <Form.Item
             name='phone'
             label='手机'

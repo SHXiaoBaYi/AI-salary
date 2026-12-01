@@ -26,7 +26,11 @@ public final class AnchorCommissionCalculator {
     public record Tier(BigDecimal lowerExclusive, BigDecimal upperInclusive, BigDecimal rate) {
     }
 
-    public record ProductRule(String keyword, String category, BigDecimal amount, String unit, boolean accrue) {
+    public record ProductRule(String keyword, String category, BigDecimal amount, String unit, boolean accrue,
+                              BigDecimal gramWeight) {
+        public ProductRule(String keyword, String category, BigDecimal amount, String unit, boolean accrue) {
+            this(keyword, category, amount, unit, accrue, null);
+        }
     }
 
     public record LineResult(
@@ -94,27 +98,30 @@ public final class AnchorCommissionCalculator {
         }
     }
 
+    /**
+     * 品名与选购商品、售后商品名称一致。去掉空白后整名相等才命中。
+     */
     public static ProductRule match(String productName, List<ProductRule> rules) {
         if (productName == null || productName.isBlank() || rules == null) {
             return null;
         }
-        String name = productName.replace(" ", "");
-        ProductRule best = null;
-        int bestLength = -1;
+        String name = normalizeName(productName);
+        if (name.isEmpty()) {
+            return null;
+        }
         for (ProductRule rule : rules) {
-            if (rule.keyword == null || rule.keyword.isBlank()) {
-                continue;
-            }
-            String key = rule.keyword.replace(" ", "");
-            if (key.isEmpty() || !name.contains(key)) {
-                continue;
-            }
-            if (key.length() > bestLength) {
-                best = rule;
-                bestLength = key.length();
+            if (name.equals(normalizeName(rule.keyword))) {
+                return rule;
             }
         }
-        return best;
+        return null;
+    }
+
+    public static String normalizeName(String name) {
+        if (name == null) {
+            return "";
+        }
+        return name.replaceAll("[\\s\\u3000]+", "");
     }
 
     /**
@@ -160,6 +167,9 @@ public final class AnchorCommissionCalculator {
         BigDecimal quantity = qty == null ? BigDecimal.ONE : qty;
         ProductRule rule = match(productName, rules);
         BigDecimal grams = gramsPerUnit(spec);
+        if (rule != null && rule.gramWeight() != null && rule.gramWeight().signum() > 0) {
+            grams = rule.gramWeight();
+        }
         boolean moneyGiven = payable != null || freight != null || refund != null;
         BigDecimal net = moneyGiven ? netGmv(payable, freight, refund) : null;
         boolean fullRefund = moneyGiven && refundAgreed && fullyRefunded(payable, freight, refund);
@@ -235,6 +245,8 @@ public final class AnchorCommissionCalculator {
             case "combo" -> "组合系列";
             case "cooked" -> "熟食系列";
             case "produce" -> "果蔬系列";
+            case "other" -> "其他";
+            case "trial" -> "试播";
             default -> category;
         };
     }

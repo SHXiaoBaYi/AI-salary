@@ -172,9 +172,9 @@ public class AnchorLiveService {
             throw new BusinessException("下播时间必须晚于开播时间");
         }
         AnchorHit anchor = requireAnchor(dto.getAnchorId());
-        String channel = StringUtils.hasText(dto.getChannelCode()) ? dto.getChannelCode().trim() : anchor.channelCode();
+        String channel = dto.getChannelCode() == null ? "" : dto.getChannelCode().trim();
         if (!CHANNELS.contains(channel)) {
-            throw new BusinessException("渠道只能是小时达或旗舰店");
+            throw new BusinessException("请在排班上选择渠道");
         }
         String user = currentUser();
         Timestamp start = Timestamp.valueOf(dto.getLiveStart());

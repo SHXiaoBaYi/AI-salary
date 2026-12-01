@@ -85,11 +85,8 @@ public class AnchorRosterService {
     @Transactional
     public void saveAnchor(AncAnchorDTO dto) {
         String name = dto.getAnchorName().trim();
-        String douyinId = dto.getDouyinId().trim();
-        String channel = dto.getChannelCode().trim();
-        if (!CHANNELS.contains(channel)) {
-            throw new BusinessException("渠道只能是小时达或旗舰店");
-        }
+        String douyinId = text(dto.getDouyinId());
+        String channel = "";
         int status = dto.getStatus() == null ? 0 : dto.getStatus();
         if (status != 0 && status != 1) {
             throw new BusinessException("状态不正确");
@@ -100,7 +97,9 @@ public class AnchorRosterService {
         String remark = text(dto.getRemark());
         String user = currentUser();
         if (dto.getId() == null) {
-            assertDouyinFree(douyinId, null);
+            if (StringUtils.hasText(douyinId)) {
+                assertDouyinFree(douyinId, null);
+            }
             jdbc.update("""
                     INSERT INTO anc_anchor
                       (anchor_name, douyin_id, douyin_nickname, channel_code, shop_name, phone, status, remark, create_by, is_active)
@@ -108,7 +107,9 @@ public class AnchorRosterService {
                     """, name, douyinId, nickname, channel, shop, phone, status, remark, user);
             return;
         }
-        assertDouyinFree(douyinId, dto.getId());
+        if (StringUtils.hasText(douyinId)) {
+            assertDouyinFree(douyinId, dto.getId());
+        }
         int rows = jdbc.update("""
                 UPDATE anc_anchor
                 SET anchor_name = ?, douyin_id = ?, douyin_nickname = ?, channel_code = ?, shop_name = ?,
@@ -268,32 +269,15 @@ public class AnchorRosterService {
     }
 
     private ResolvedAnchor resolveAnchor(Long anchorId, String talentId, String talentName, String channel, String shop) {
-        AncAnchorVO byTalent = StringUtils.hasText(talentId) ? findByDouyin(talentId) : null;
-        AncAnchorVO byId = anchorId != null && anchorId > 0 ? findById(anchorId) : null;
-        AncAnchorVO anchor = byTalent != null ? byTalent : byId;
-        if (anchor == null) {
-            return new ResolvedAnchor(0L, talentId, talentName, channel, shop);
+        if (anchorId != null && anchorId > 0) {
+            findById(anchorId);
+        } else {
+            anchorId = 0L;
         }
-        String resolvedTalent = StringUtils.hasText(talentId) ? talentId : anchor.getDouyinId();
-        String resolvedName = StringUtils.hasText(talentName) ? talentName : text(anchor.getDouyinNickname());
-        String resolvedChannel = StringUtils.hasText(channel) ? channel : anchor.getChannelCode();
-        String resolvedShop = StringUtils.hasText(shop) ? shop : text(anchor.getShopName());
-        if (StringUtils.hasText(resolvedChannel) && !CHANNELS.contains(resolvedChannel)) {
+        if (StringUtils.hasText(channel) && !CHANNELS.contains(channel)) {
             throw new BusinessException("渠道只能是小时达或旗舰店");
         }
-        return new ResolvedAnchor(anchor.getId(), resolvedTalent, resolvedName, resolvedChannel, resolvedShop);
-    }
-
-    private AncAnchorVO findByDouyin(String douyinId) {
-        List<AncAnchorVO> rows = jdbc.query("""
-                SELECT id, anchor_name, douyin_id, douyin_nickname, channel_code, shop_name, phone, status, remark
-                FROM anc_anchor
-                WHERE is_active = 1 AND status = 0 AND douyin_id = ?
-                LIMIT 1
-                """, (rs, row) -> mapAnchor(rs.getLong("id"), rs.getString("anchor_name"), rs.getString("douyin_id"),
-                rs.getString("douyin_nickname"), rs.getString("channel_code"), rs.getString("shop_name"),
-                rs.getString("phone"), rs.getInt("status"), rs.getString("remark")), douyinId);
-        return rows.isEmpty() ? null : rows.get(0);
+        return new ResolvedAnchor(anchorId, talentId, talentName, channel, shop);
     }
 
     private AncAnchorVO findById(Long id) {

@@ -9,8 +9,10 @@ import {
   deleteAncProductApi,
   pageAncProductsApi,
   saveAncProductApi,
+  syncAncProductsApi,
   type AncProductRate,
 } from '@/api/payroll';
+import { AnchorExcelButton } from '@/pages/anchor/excel';
 
 const CATEGORIES = [
   { label: '精品系列', value: 'premium' },
@@ -18,6 +20,8 @@ const CATEGORIES = [
   { label: '组合系列', value: 'combo' },
   { label: '熟食系列', value: 'cooked' },
   { label: '果蔬系列', value: 'produce' },
+  { label: '其他', value: 'other' },
+  { label: '试播', value: 'trial' },
 ];
 
 const UNITS = [
@@ -45,6 +49,7 @@ const AnchorRatePage = memo(function AnchorRatePage() {
       category: row?.category || 'premium',
       amount: row?.amount ?? 0,
       unit: row?.unit || 'piece',
+      gramWeight: row?.gramWeight ?? undefined,
       accrue: row ? row.accrue === 1 : true,
       sortNo: row?.sortNo ?? 0,
       status: row ? row.status === 0 : true,
@@ -63,6 +68,7 @@ const AnchorRatePage = memo(function AnchorRatePage() {
         category: values.category,
         amount: values.amount,
         unit: values.unit,
+        gramWeight: values.gramWeight ?? null,
         accrue: values.accrue ? 1 : 0,
         sortNo: values.sortNo ?? 0,
         status: values.status ? 0 : 1,
@@ -125,6 +131,13 @@ const AnchorRatePage = memo(function AnchorRatePage() {
       search: false,
     },
     {
+      title: '单件克重',
+      dataIndex: 'gramWeight',
+      width: 100,
+      search: false,
+      render: (_, row) => (row.gramWeight == null ? '' : `${row.gramWeight} 克`),
+    },
+    {
       title: '计提',
       dataIndex: 'accrue',
       width: 90,
@@ -152,6 +165,22 @@ const AnchorRatePage = memo(function AnchorRatePage() {
         headerTitle='单品提成标准'
         pagination={{ defaultPageSize: 50 }}
         toolBarRender={() => [
+          <AnchorExcelButton
+            key='import'
+            kind='rate'
+            onDone={() => actionRef.current?.reload()}
+          />,
+          <PermissionButton
+            key='sync'
+            perm='payroll:anchor:edit'
+            onClick={async () => {
+              const count = await syncAncProductsApi();
+              message.success(count ? `同步了 ${count} 个品名` : '销售和售后里的品名都已经在标准里');
+              actionRef.current?.reload();
+            }}
+          >
+            同步品名
+          </PermissionButton>,
           <PermissionButton
             key='add'
             perm='payroll:anchor:edit'
@@ -184,9 +213,9 @@ const AnchorRatePage = memo(function AnchorRatePage() {
             name='productName'
             label='品名'
             rules={[{ required: true, message: '请填写品名' }]}
-            extra='按名称包含匹配，字数更长的品名优先。'
+            extra='与销售明细的选购商品、售后退款的商品名称一致，去掉空格后整名相等才命中。'
           >
-            <Input maxLength={80} />
+            <Input maxLength={200} />
           </Form.Item>
           <Form.Item
             name='category'
@@ -196,7 +225,7 @@ const AnchorRatePage = memo(function AnchorRatePage() {
             <Select
               options={CATEGORIES}
               onChange={(value) => {
-                if (value === 'cooked' || value === 'produce') {
+                if (value === 'cooked' || value === 'produce' || value === 'other' || value === 'trial') {
                   form.setFieldValue('accrue', false);
                   form.setFieldValue('unit', 'piece');
                 }
@@ -230,6 +259,17 @@ const AnchorRatePage = memo(function AnchorRatePage() {
               <Select options={UNITS} />
             </Form.Item>
           </div>
+          <Form.Item
+            name='gramWeight'
+            label='单件克重（克）'
+            extra='冷鲜、组合按公斤计提时优先用这个数。规格里看不出克重时要填，例如原切羊肉卷 240。'
+          >
+            <InputNumber
+              min={0}
+              className='w-full'
+              precision={2}
+            />
+          </Form.Item>
           <div className='grid grid-cols-3 gap-3'>
             <Form.Item
               name='accrue'

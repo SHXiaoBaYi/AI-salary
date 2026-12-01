@@ -540,6 +540,7 @@ export type AncProductRate = {
   amount: number;
   unit: string;
   unitLabel: string;
+  gramWeight?: number | null;
   accrue: number;
   status: number;
   remark?: string;
@@ -620,6 +621,38 @@ export function deleteAncProductApi(id: number) {
   return request.delete(`/payroll/anchor/products/${id}`);
 }
 
+export function syncAncProductsApi() {
+  return request.post<unknown, number>('/payroll/anchor/products/sync');
+}
+
+export async function downloadAncTemplateApi(type: string, fileName: string) {
+  const token = getToken();
+  const res = await fetch(withBase(`/api/payroll/anchor/import/template?type=${encodeURIComponent(type)}`), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error('下载失败');
+  }
+  const blob = await res.blob();
+  const objectUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.style.display = 'none';
+  a.href = objectUrl;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(objectUrl);
+}
+
+export function importAncExcelApi(type: string, file: File, channelCode?: string) {
+  const body = new FormData();
+  body.append('type', type);
+  body.append('file', file);
+  if (channelCode) body.append('channelCode', channelCode);
+  return request.post<unknown, AncImportResult>('/payroll/anchor/import', body, { timeout: 120000 });
+}
+
 export function getAncChannelsApi() {
   return request.get<unknown, AncChannelRule[]>('/payroll/anchor/channels');
 }
@@ -645,14 +678,23 @@ export function getAncPolicyApi() {
 export type AncAnchor = {
   id: number;
   anchorName: string;
-  douyinId: string;
+  douyinId?: string;
   douyinNickname?: string;
-  channelCode: string;
+  channelCode?: string;
   channelLabel?: string;
   shopName?: string;
   phone?: string;
   status: number;
   remark?: string;
+};
+
+export type AncImportResult = {
+  inserted: number;
+  updated: number;
+  failed: number;
+  products: number;
+  notes?: string[];
+  errors?: string[];
 };
 
 export type AncSaleLine = {

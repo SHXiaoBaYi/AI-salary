@@ -3,6 +3,7 @@ package com.base.admin.domain.dto;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -20,8 +21,9 @@ public class AncScheduleDTO {
     @Schema(description = "主播")
     private Long anchorId;
 
+    @NotBlank(message = "请选择渠道")
     @Size(max = 32, message = "渠道过长")
-    @Schema(description = "hour 小时达 / flagship 旗舰店。空则沿用主播渠道")
+    @Schema(description = "hour 小时达 / flagship 旗舰店。排班时选定店铺", example = "hour")
     private String channelCode;
 
     @NotNull(message = "请填写开播时间")

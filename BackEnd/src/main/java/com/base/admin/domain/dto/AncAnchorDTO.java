@@ -14,20 +14,18 @@ public class AncAnchorDTO {
 
     @NotBlank(message = "请填写主播姓名")
     @Size(max = 50, message = "主播姓名不能超过50字")
-    @Schema(description = "主播姓名", example = "阿依")
+    @Schema(description = "主播姓名", example = "马雪琴")
     private String anchorName;
 
-    @NotBlank(message = "请填写达人ID")
     @Size(max = 32, message = "达人ID不能超过32字")
-    @Schema(description = "抖音达人ID，订单归属键", example = "123456789")
+    @Schema(description = "预留。订单归属不靠达人ID，主播按排班认")
     private String douyinId;
 
     @Size(max = 80, message = "达人昵称不能超过80字")
     @Schema(description = "达人昵称")
     private String douyinNickname;
 
-    @NotBlank(message = "请选择渠道")
-    @Schema(description = "hour 小时达，flagship 旗舰店", example = "hour")
+    @Schema(description = "不再使用。主播不挂渠道，渠道写在排班上")
     private String channelCode;
 
     @Size(max = 80, message = "店铺不能超过80字")

@@ -66,14 +66,13 @@ public class AnchorWeekService {
     public AncWeekResultVO settle(AncWeekQueryDTO query) {
         LocalDate day = query.getWeekDate() == null ? LocalDate.now() : query.getWeekDate();
         List<ProductRule> rules = loadRules();
-        Map<String, AnchorRef> anchorsByDouyin = loadAnchorsByDouyin();
         Map<Long, String> anchorNames = loadAnchorNames();
         AncWeekResultVO result = new AncWeekResultVO();
         result.setWeekDate(day);
         UnmatchedBag unmatched = new UnmatchedBag();
         List<AncWeekChannelVO> channels = new ArrayList<>();
         for (AncChannelRuleVO channel : selected(query.getChannelCode())) {
-            channels.add(settleChannel(channel, day, rules, anchorsByDouyin, anchorNames, unmatched));
+            channels.add(settleChannel(channel, day, rules, anchorNames, unmatched));
         }
         result.setUnmatchedCount(unmatched.count);
         result.setUnmatched(unmatched.rows);
@@ -82,8 +81,7 @@ public class AnchorWeekService {
     }
 
     private AncWeekChannelVO settleChannel(AncChannelRuleVO channel, LocalDate day, List<ProductRule> rules,
-                                            Map<String, AnchorRef> anchorsByDouyin, Map<Long, String> anchorNames,
-                                            UnmatchedBag unmatchedBag) {
+                                            Map<Long, String> anchorNames, UnmatchedBag unmatchedBag) {
         LocalDate start = AnchorCommissionCalculator.periodStart(day, channel.getWeekStart());
         LocalDate end = start.plusDays(6);
         LocalDateTime from = start.atStartOfDay();
@@ -96,14 +94,7 @@ public class AnchorWeekService {
 
         Map<Long, MutableBill> bills = new LinkedHashMap<>();
         for (SaleRow sale : sales) {
-            String talentId = sale.talentId == null ? "" : sale.talentId.trim();
-            AnchorRef talent = anchorsByDouyin.get(talentId);
-            Attribution attribution = AnchorWeekCalculator.attribute(
-                    talentId,
-                    talent == null ? null : talent.id,
-                    talent == null ? null : talent.channelCode,
-                    sale.payTime,
-                    sessions);
+            Attribution attribution = AnchorWeekCalculator.attribute(sale.payTime, sale.channelCode, sessions);
             if (attribution.anchorId() <= 0) {
                 unmatchedBag.add(sale);
                 continue;
@@ -265,7 +256,7 @@ public class AnchorWeekService {
     private List<SaleRow> loadSales(LocalDateTime from, LocalDateTime to) {
         return jdbc.query("""
                 SELECT sub_order_no, pay_time, product_name, spec, qty, payable, freight, refund_amount,
-                       after_sale_status, talent_id
+                       after_sale_status, talent_id, channel_code
                 FROM anc_sale_line
                 WHERE is_active = 1 AND traffic_type = ? AND pay_time >= ? AND pay_time < ?
                 """, (rs, row) -> new SaleRow(
@@ -278,7 +269,8 @@ public class AnchorWeekService {
                 rs.getBigDecimal("freight"),
                 rs.getBigDecimal("refund_amount"),
                 rs.getString("after_sale_status"),
-                rs.getString("talent_id")),
+                rs.getString("talent_id"),
+                rs.getString("channel_code")),
                 AnchorWeekCalculator.TRAFFIC_LIVE, Timestamp.valueOf(from), Timestamp.valueOf(to));
     }
 
@@ -338,26 +330,12 @@ public class AnchorWeekService {
 
     private List<ProductRule> loadRules() {
         return jdbc.query("""
-                SELECT product_name, category, amount, unit, accrue
+                SELECT product_name, category, amount, unit, accrue, gram_weight
                 FROM anc_product_rate
                 WHERE is_active = 1 AND status = 0
                 """, (rs, row) -> new ProductRule(rs.getString("product_name"), rs.getString("category"),
-                rs.getBigDecimal("amount"), rs.getString("unit"), rs.getInt("accrue") == 1));
-    }
-
-    private Map<String, AnchorRef> loadAnchorsByDouyin() {
-        Map<String, AnchorRef> map = new HashMap<>();
-        jdbc.query("""
-                SELECT id, anchor_name, douyin_id, channel_code
-                FROM anc_anchor
-                WHERE is_active = 1 AND status = 0 AND douyin_id <> ''
-                """, rs -> {
-            String douyin = rs.getString("douyin_id");
-            if (StringUtils.hasText(douyin)) {
-                map.putIfAbsent(douyin.trim(), new AnchorRef(rs.getLong("id"), rs.getString("channel_code")));
-            }
-        });
-        return map;
+                rs.getBigDecimal("amount"), rs.getString("unit"), rs.getInt("accrue") == 1,
+                rs.getBigDecimal("gram_weight")));
     }
 
     private Map<Long, String> loadAnchorNames() {
@@ -417,11 +395,7 @@ public class AnchorWeekService {
         vo.setProductName(sale.productName);
         vo.setPayable(sale.payable);
         vo.setTalentId(sale.talentId == null ? "" : sale.talentId.trim());
-        if (StringUtils.hasText(vo.getTalentId())) {
-            vo.setReason("达人ID没有对应的在职主播");
-        } else {
-            vo.setReason("支付时间对不上直播排班");
-        }
+        vo.setReason("支付时间对不上该渠道的直播排班");
         return vo;
     }
 
@@ -473,10 +447,7 @@ public class AnchorWeekService {
 
     private record SaleRow(String subOrderNo, LocalDateTime payTime, String productName, String spec, BigDecimal qty,
                            BigDecimal payable, BigDecimal freight, BigDecimal refundAmount, String afterSaleStatus,
-                           String talentId) {
-    }
-
-    private record AnchorRef(long id, String channelCode) {
+                           String talentId, String channelCode) {
     }
 
     private static final class MutableBill {

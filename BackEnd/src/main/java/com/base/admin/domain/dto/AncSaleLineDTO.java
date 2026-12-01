@@ -85,7 +85,7 @@ public class AncSaleLineDTO {
     @Schema(description = "归属主播ID，0 或空表示按达人ID自动匹配")
     private Long anchorId;
 
-    @Schema(description = "渠道，空则跟随主播")
+    @Schema(description = "订单所属渠道 hour/flagship。归属主播时只对同一渠道的排班")
     private String channelCode;
 
     @Size(max = 80, message = "店铺过长")

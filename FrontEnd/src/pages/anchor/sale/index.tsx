@@ -14,6 +14,7 @@ import {
   type AncAnchor,
   type AncSaleLine,
 } from '@/api/payroll';
+import { AnchorExcelButton } from '@/pages/anchor/excel';
 
 const CHANNELS = [
   { label: '抖音小时达', value: 'hour' },
@@ -73,17 +74,6 @@ const AnchorSalePage = memo(function AnchorSalePage() {
       remark: row?.remark || '',
     });
     setOpen(true);
-  };
-
-  const applyAnchor = (anchorId?: number) => {
-    const anchor = anchors.find((item) => item.id === anchorId);
-    if (!anchor) return;
-    form.setFieldsValue({
-      talentId: anchor.douyinId,
-      talentName: anchor.douyinNickname || '',
-      channelCode: anchor.channelCode,
-      shopName: anchor.shopName || '',
-    });
   };
 
   const save = async () => {
@@ -223,6 +213,12 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         scroll={{ x: 1680 }}
         headerTitle='销售明细'
         toolBarRender={() => [
+          <AnchorExcelButton
+            key='import'
+            kind='sale'
+            needChannel
+            onDone={() => actionRef.current?.reload()}
+          />,
           <PermissionButton
             key='add'
             perm='payroll:anchor:edit'
@@ -371,10 +367,9 @@ const AnchorSalePage = memo(function AnchorSalePage() {
                 showSearch
                 optionFilterProp='label'
                 options={anchors.map((item) => ({
-                  label: `${item.anchorName}（${item.douyinId}）`,
+                  label: item.anchorName,
                   value: item.id,
                 }))}
-                onChange={(value) => applyAnchor(value)}
               />
             </Form.Item>
             <Form.Item
@@ -392,6 +387,7 @@ const AnchorSalePage = memo(function AnchorSalePage() {
             <Form.Item
               name='channelCode'
               label='渠道'
+              extra='这张订单属于哪个店铺。主播按排班认，不从这里的主播带出渠道。'
             >
               <Select
                 allowClear

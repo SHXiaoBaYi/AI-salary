@@ -17,8 +17,8 @@ public class AncProductRateDTO {
     private Long id;
 
     @NotBlank(message = "请填写品名")
-    @Size(max = 80, message = "品名不能超过80字")
-    @Schema(description = "品名关键字，按包含匹配，越长越优先", example = "金羯羊全羊")
+    @Size(max = 200, message = "品名不能超过200字")
+    @Schema(description = "品名，与销售明细的选购商品或售后退款的商品名称一致", example = "小巴依原切羊肉卷")
     private String productName;
 
     @NotBlank(message = "请选择分类")
@@ -33,6 +33,10 @@ public class AncProductRateDTO {
     @NotBlank(message = "请选择计提单位")
     @Schema(description = "piece每件 kg每公斤", example = "piece")
     private String unit;
+
+    @DecimalMin(value = "0", message = "单件克重不能为负")
+    @Schema(description = "单件克重，克。按公斤计提时优先用这个数", example = "240")
+    private BigDecimal gramWeight;
 
     @Schema(description = "1计提 0不计提", example = "1")
     private Integer accrue;

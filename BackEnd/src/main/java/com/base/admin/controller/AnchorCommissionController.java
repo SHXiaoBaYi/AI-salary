@@ -50,6 +50,14 @@ public class AnchorCommissionController {
         return Result.ok(anchorCommissionService.pageProducts(query == null ? new AncProductRateQueryDTO() : query));
     }
 
+    @Operation(summary = "从销售明细和售后退款同步品名")
+    @PostMapping("/products/sync")
+    @RequiresPermission("payroll:anchor:edit")
+    @Log(title = "主播提成标准", businessType = 1)
+    public Result<Integer> syncProducts() {
+        return Result.ok(anchorCommissionService.syncProductNamesFromOrders());
+    }
+
     @Operation(summary = "保存单品提成标准")
     @PostMapping("/products")
     @RequiresPermission("payroll:anchor:edit")

@@ -14,6 +14,7 @@ import {
   type AncAnchor,
   type AncSchedule,
 } from '@/api/payroll';
+import { AnchorExcelButton } from '@/pages/anchor/excel';
 
 const CHANNELS = [
   { label: '抖音小时达', value: 'hour' },
@@ -47,12 +48,6 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
       remark: row?.remark || '',
     });
     setOpen(true);
-  };
-
-  const applyAnchor = (anchorId?: number) => {
-    const anchor = anchors.find((item) => item.id === anchorId);
-    if (!anchor) return;
-    form.setFieldValue('channelCode', anchor.channelCode);
   };
 
   const save = async () => {
@@ -175,6 +170,12 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
         scroll={{ x: 1280 }}
         headerTitle='直播排班'
         toolBarRender={() => [
+          <AnchorExcelButton
+            key='import'
+            kind='schedule'
+            needChannel
+            onDone={() => actionRef.current?.reload()}
+          />,
           <PermissionButton
             key='add'
             perm='payroll:anchor:edit'
@@ -198,8 +199,7 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
         destroyOnHidden
       >
         <p className='mb-3 text-sm text-neutral-500'>
-          订单没有达人 ID
-          时，支付时间落在开播和下播之间就归这场。两场重合时取开播更晚的一场。粉丝汇总和明细对不上时，填写核对人数后才按这个人数计提。
+          支付时间落在开播和下播之间就归这场，渠道用这里选的店铺。两场重合时取开播更晚的一场。粉丝汇总和明细对不上时，填写核对人数后才按这个人数计提。
         </p>
         <Form
           form={form}
@@ -214,10 +214,9 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
               showSearch
               optionFilterProp='label'
               options={anchors.map((item) => ({
-                label: `${item.anchorName}（${item.douyinId}）`,
+                label: item.anchorName,
                 value: item.id,
               }))}
-              onChange={(value) => applyAnchor(value)}
             />
           </Form.Item>
           <Form.Item

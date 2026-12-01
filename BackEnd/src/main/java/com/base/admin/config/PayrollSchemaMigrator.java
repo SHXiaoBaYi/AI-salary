@@ -737,10 +737,11 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 CREATE TABLE IF NOT EXISTS anc_product_rate (
                   id            BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
                   sort_no       INT           NOT NULL DEFAULT 0      COMMENT '排序',
-                  product_name  VARCHAR(80)   NOT NULL                COMMENT '品名关键字',
-                  category      VARCHAR(16)   NOT NULL                COMMENT 'premium/cold/combo/cooked/produce',
+                  product_name  VARCHAR(200)  NOT NULL                COMMENT '品名，与选购商品或售后商品名称一致',
+                  category      VARCHAR(16)   NOT NULL                COMMENT 'premium/cold/combo/cooked/produce/other/trial',
                   amount        DECIMAL(12,4) NOT NULL DEFAULT 0      COMMENT '提成标准，元',
                   unit          VARCHAR(8)    NOT NULL                COMMENT 'piece每件 kg每公斤',
+                  gram_weight   DECIMAL(12,2) NULL                    COMMENT '单件克重，克。空则从规格解析',
                   accrue        TINYINT       NOT NULL DEFAULT 1      COMMENT '1计提 0不计提',
                   status        TINYINT       NOT NULL DEFAULT 0      COMMENT '0正常 1停用',
                   remark        VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '备注',
@@ -791,9 +792,9 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 CREATE TABLE IF NOT EXISTS anc_anchor (
                   id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
                   anchor_name      VARCHAR(50)  NOT NULL                COMMENT '主播姓名',
-                  douyin_id        VARCHAR(32)  NOT NULL                COMMENT '达人ID，订单归属键',
+                  douyin_id        VARCHAR(32)  NOT NULL DEFAULT ''     COMMENT '预留，订单不靠达人ID归属',
                   douyin_nickname  VARCHAR(80)  NOT NULL DEFAULT ''     COMMENT '达人昵称',
-                  channel_code     VARCHAR(32)  NOT NULL                COMMENT 'hour/flagship',
+                  channel_code     VARCHAR(32)  NOT NULL DEFAULT ''     COMMENT '不再使用，渠道写在排班',
                   shop_name        VARCHAR(80)  NOT NULL DEFAULT ''     COMMENT '直播店铺',
                   phone            VARCHAR(20)  NOT NULL DEFAULT ''     COMMENT '手机号',
                   status           TINYINT      NOT NULL DEFAULT 0      COMMENT '0正常 1停用',
@@ -923,17 +924,15 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                   UNIQUE KEY uk_anc_week_bill (week_start, channel_code, anchor_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播周提成'
                 """);
-        Integer productCount = jdbc.queryForObject("SELECT COUNT(1) FROM anc_product_rate", Integer.class);
-        if (productCount == null || productCount == 0) {
-            for (String[] row : ANCHOR_PRODUCTS) {
-                jdbc.update("""
-                        INSERT INTO anc_product_rate
-                          (sort_no, product_name, category, amount, unit, accrue, status, remark, create_by, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'system', 1)
-                        """, Integer.parseInt(row[0]), row[1], row[2], new java.math.BigDecimal(row[3]), row[4],
-                        Integer.parseInt(row[5]), row[6]);
-            }
-        }
+        ensureColumn("anc_product_rate", "gram_weight", """
+                ALTER TABLE anc_product_rate
+                ADD COLUMN gram_weight DECIMAL(12,2) NULL COMMENT '单件克重，克。空则从规格解析' AFTER unit
+                """);
+        jdbc.execute("""
+                ALTER TABLE anc_product_rate
+                MODIFY product_name VARCHAR(200) NOT NULL COMMENT '品名，与选购商品或售后商品名称一致'
+                """);
+        retireImaginedProducts();
         seedAnchorChannel("hour", "抖音小时达", 6, "2026-04-11",
                 "原表标题为 2026.4.11-2026.5.15。后续周核算仍沿用，截止日留空。周界按周六至周五补齐。",
                 1,
@@ -949,13 +948,13 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 VALUES
                 (402, '主播周提成', 400, 2, 'exec/week', 'anchor/week/index', 'C', 'payroll:anchor:list', 'AccountBookOutlined', 0, 0, '查看已核算结果', 1),
                 (305, '主播提成试算', 400, 3, 'anchor/preview', 'anchor/preview/index', 'C', 'payroll:anchor:list', 'AuditOutlined', 0, 0, '原表口径和补齐后的试算', 1),
-                (301, '主播单品标准', 410, 13, 'anchor/rate', 'anchor/rate/index', 'C', 'payroll:anchor:list', 'TagsOutlined', 0, 0, '精品、冷鲜、组合、熟食、果蔬', 1),
+                (301, '主播单品标准', 410, 13, 'anchor/rate', 'anchor/rate/index', 'C', 'payroll:anchor:list', 'TagsOutlined', 0, 0, '品名来自选购商品和售后商品', 1),
                 (302, '单品标准编辑', 301, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
                 (303, '主播渠道阶梯', 410, 14, 'anchor/channel', 'anchor/channel/index', 'C', 'payroll:anchor:list', 'FundOutlined', 0, 0, '小时达与旗舰店的周业绩、粉丝阶梯', 1),
                 (304, '渠道阶梯编辑', 303, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
                 (316, '主播周核算', 410, 15, 'anchor/week', 'anchor/week/index', 'C', 'payroll:anchor:list', 'AccountBookOutlined', 0, 0, '一键按周六至周五核算', 1),
                 (317, '周核算执行', 316, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
-                (306, '主播管理', 420, 1, 'anchor/host', 'anchor/host/index', 'C', 'payroll:anchor:list', 'TeamOutlined', 0, 0, '达人ID与渠道', 1),
+                (306, '主播管理', 420, 1, 'anchor/host', 'anchor/host/index', 'C', 'payroll:anchor:list', 'TeamOutlined', 0, 0, '主播姓名，渠道在排班', 1),
                 (307, '主播编辑', 306, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
                 (308, '销售明细', 420, 2, 'anchor/sale', 'anchor/sale/index', 'C', 'payroll:anchor:list', 'ShoppingCartOutlined', 0, 0, '抖店直播子订单', 1),
                 (309, '销售明细编辑', 308, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
@@ -980,6 +979,8 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 WHERE role_id = 1 AND (menu_id BETWEEN 301 AND 317 OR menu_id = 402)
                 """);
         jdbc.update("UPDATE sys_menu SET is_active = 0 WHERE menu_id IN (200, 300)");
+        jdbc.update("UPDATE sys_menu SET remark = '品名来自选购商品和售后商品' WHERE menu_id = 301");
+        jdbc.update("UPDATE sys_menu SET remark = '主播姓名，渠道在排班' WHERE menu_id = 306");
         jdbc.update("""
                 UPDATE sys_menu
                 SET path = 'payroll/wage', component = 'payroll/wage/index', perms = 'payroll:employee:list'
@@ -1054,41 +1055,26 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
         }
     }
 
-    private static final String[][] ANCHOR_PRODUCTS = {
-            {"1", "金羯羊全羊", "premium", "80", "piece", "1", ""},
-            {"2", "金羯羊精选", "premium", "80", "piece", "1", ""},
-            {"3", "追风羯羊全羊", "premium", "50", "piece", "1", ""},
-            {"4", "冰碴驹俐全羊", "premium", "15", "piece", "1", ""},
-            {"5", "冰碴驹俐精选", "premium", "10", "piece", "1", ""},
-            {"6", "冰碴驹俐精品", "premium", "2", "piece", "1", ""},
-            {"7", "小羯羊全羊", "premium", "10", "piece", "1", ""},
-            {"8", "小羯羊精选羊排", "premium", "2", "piece", "1", ""},
-            {"9", "小羯羊精选", "premium", "1", "piece", "1", ""},
-            {"10", "小羯羊精品腿肉", "premium", "5", "piece", "1", ""},
-            {"11", "小羯羊精品羊腿", "premium", "2", "piece", "1", ""},
-            {"12", "南疆-乳羔羊全羊", "premium", "20", "piece", "1", ""},
-            {"13", "乳羔羊全羊", "premium", "5", "piece", "1", ""},
-            {"14", "乳羔羊肉品羊排", "premium", "2", "piece", "1", ""},
-            {"15", "乳羔羊精品", "premium", "1", "piece", "1", ""},
-            {"16", "草膘牛精选", "premium", "2", "piece", "1", ""},
-            {"17", "草膘牛精选腿肉", "premium", "1", "piece", "1", ""},
-            {"18", "草膘牛精品", "premium", "2", "piece", "1", ""},
-            {"19", "草膘牛精品牛肋排", "premium", "2", "piece", "1", ""},
-            {"20", "草膘牛精品牛腩", "premium", "2", "piece", "1", ""},
-            {"21", "草膘牛精品牛腿肉", "premium", "1", "piece", "1", ""},
-            {"22", "生马肠礼盒", "premium", "2", "piece", "1", ""},
-            {"23", "2岁土鸡", "premium", "10", "piece", "1", ""},
-            {"24", "北疆羊肉", "cold", "0.3", "kg", "1", "原表与冷鲜羊肉写在同一格"},
-            {"25", "冷鲜羊肉", "cold", "0.3", "kg", "1", "原表与北疆羊肉写在同一格，按更长品名优先"},
-            {"26", "南疆牧场冷鲜羊肉", "cold", "2", "kg", "1", ""},
-            {"27", "胡杨鸽", "premium", "1", "piece", "1", ""},
-            {"28", "羊鲜鲜", "premium", "0.5", "piece", "1", ""},
-            {"29", "冰碴驹俐尝鲜款", "premium", "2", "piece", "1", ""},
-            {"90", "熟食", "cooked", "0", "piece", "0", "原表规定熟食不核算提成"},
-            {"91", "果蔬", "produce", "0", "piece", "0", "原表规定果蔬不核算提成"},
-            {"92", "蔬菜", "produce", "0", "piece", "0", "补齐：与果蔬同一口径"},
-            {"93", "水果", "produce", "0", "piece", "0", "补齐：与果蔬同一口径"},
-            {"94", "组合", "combo", "0", "kg", "1", "原表没有组合商品和单价。未命中更长单品时按公斤公式，标准为 0"}
+    /** 停用当初按短关键字种进去、对不上真实选购商品的标准。改过的行保留。 */
+    private void retireImaginedProducts() {
+        String names = String.join(",", java.util.Arrays.stream(IMAGINED_PRODUCTS).map(item -> "'" + item + "'").toList());
+        jdbc.update("""
+                UPDATE anc_product_rate
+                SET is_active = 0,
+                    remark = '已停用：品名改为销售选购商品或售后商品的全名'
+                WHERE is_active = 1 AND create_by = 'system'
+                  AND (update_by IS NULL OR update_by = '' OR update_by = 'system')
+                  AND product_name IN (%s)
+                """.formatted(names));
+    }
+
+    private static final String[] IMAGINED_PRODUCTS = {
+            "金羯羊全羊", "金羯羊精选", "追风羯羊全羊", "冰碴驹俐全羊", "冰碴驹俐精选", "冰碴驹俐精品",
+            "小羯羊全羊", "小羯羊精选羊排", "小羯羊精选", "小羯羊精品腿肉", "小羯羊精品羊腿",
+            "南疆-乳羔羊全羊", "乳羔羊全羊", "乳羔羊肉品羊排", "乳羔羊精品",
+            "草膘牛精选", "草膘牛精选腿肉", "草膘牛精品", "草膘牛精品牛肋排", "草膘牛精品牛腩", "草膘牛精品牛腿肉",
+            "生马肠礼盒", "2岁土鸡", "北疆羊肉", "冷鲜羊肉", "南疆牧场冷鲜羊肉", "胡杨鸽", "羊鲜鲜", "冰碴驹俐尝鲜款",
+            "熟食", "果蔬", "蔬菜", "水果", "组合"
     };
 
     private void ensureColumn(String table, String column, String ddl) {

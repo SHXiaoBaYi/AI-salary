@@ -7,6 +7,7 @@ import ActionButtons from '@/components/Buttons/ActionButtons';
 import PermissionButton from '@/components/Buttons/PermissionButton';
 import tools from '@/utils/tools';
 import { deleteAncFanApi, pageAncFansApi, saveAncFanApi, type AncFan } from '@/api/payroll';
+import { AnchorExcelButton } from '@/pages/anchor/excel';
 
 const EXCLUDED = '49136593613';
 
@@ -112,6 +113,12 @@ const AnchorFanPage = memo(function AnchorFanPage() {
         scroll={{ x: 900 }}
         headerTitle='新增粉丝'
         toolBarRender={() => [
+          <AnchorExcelButton
+            key='import'
+            kind='fan'
+            needChannel
+            onDone={() => actionRef.current?.reload()}
+          />,
           <PermissionButton
             key='add'
             perm='payroll:anchor:edit'

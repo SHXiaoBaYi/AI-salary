@@ -21,22 +21,16 @@ class AnchorWeekCalculatorTest {
     private static final Session LATER = new Session(3, 10, "flagship", START.plusMinutes(30), END, null, null);
 
     @Test
-    void talentIdWinsOverSchedule() {
-        Attribution hit = AnchorWeekCalculator.attribute("DY-1", 5L, "hour", START.plusHours(1), List.of(LIVE));
-        assertEquals(5L, hit.anchorId());
-        assertEquals("talent", hit.source());
+    void saleChannelKeepsTheMatchingShop() {
+        Attribution hit = AnchorWeekCalculator.attribute(START.plusHours(1), "hour", List.of(LIVE, LATER));
+        assertEquals(9L, hit.anchorId());
+        assertEquals("hour", hit.channelCode());
+        assertEquals("schedule", hit.source());
     }
 
     @Test
-    void unknownTalentStaysUnmatched() {
-        Attribution miss = AnchorWeekCalculator.attribute("DY-404", null, null, START.plusHours(1), List.of(LIVE));
-        assertEquals(0L, miss.anchorId());
-        assertEquals("none", miss.source());
-    }
-
-    @Test
-    void emptyTalentUsesLaterOverlappingSession() {
-        Attribution hit = AnchorWeekCalculator.attribute("", null, null, START.plusHours(1), List.of(EARLY, LIVE, LATER));
+    void laterOverlappingSessionWinsWhenChannelIsOpen() {
+        Attribution hit = AnchorWeekCalculator.attribute(START.plusHours(1), "", List.of(EARLY, LIVE, LATER));
         assertEquals(10L, hit.anchorId());
         assertEquals("flagship", hit.channelCode());
         assertEquals("schedule", hit.source());
@@ -44,7 +38,7 @@ class AnchorWeekCalculatorTest {
 
     @Test
     void payOutsideScheduleIsUnmatched() {
-        Attribution miss = AnchorWeekCalculator.attribute(null, null, null, END.plusMinutes(1), List.of(LIVE));
+        Attribution miss = AnchorWeekCalculator.attribute(END.plusMinutes(1), "hour", List.of(LIVE));
         assertEquals("none", miss.source());
     }
 

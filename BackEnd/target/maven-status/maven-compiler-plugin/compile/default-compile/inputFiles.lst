@@ -25,6 +25,7 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\config\RdsEnvironmentGuard.jav
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\config\SecurityConfig.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\config\WebMvcConfig.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\controller\AnchorCommissionController.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\controller\AnchorImportController.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\controller\AnchorRosterController.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\controller\AnchorWeekController.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\controller\PayrollAttendanceController.java
@@ -109,6 +110,7 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\entity\SysUserRole.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncAnchorVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncChannelRuleVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncFanVO.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncImportResultVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyExampleVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyStepVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyVO.java
@@ -172,6 +174,8 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AiChatService.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorCommissionCalculator.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorCommissionPolicy.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorCommissionService.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorImportService.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorImportSupport.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorLiveService.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorRosterService.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorWeekCalculator.java

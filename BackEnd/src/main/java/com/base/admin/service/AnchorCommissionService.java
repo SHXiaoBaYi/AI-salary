@@ -27,14 +27,16 @@ import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class AnchorCommissionService {
 
-    private static final Set<String> CATEGORIES = Set.of("premium", "cold", "combo", "cooked", "produce");
+    private static final Set<String> CATEGORIES = Set.of("premium", "cold", "combo", "cooked", "produce", "other", "trial");
     private static final Set<String> UNITS = Set.of("piece", "kg");
     private static final BigDecimal MAX_GMV_RATE = BigDecimal.ONE;
     private static final BigDecimal MAX_FAN_RATE = new BigDecimal("1000");
@@ -67,12 +69,12 @@ public class AnchorCommissionService {
         pageArgs.add(pageSize);
         pageArgs.add((pageNum - 1) * pageSize);
         List<AncProductRateVO> rows = jdbc.query("""
-                SELECT id, sort_no, product_name, category, amount, unit, accrue, status, remark
+                SELECT id, sort_no, product_name, category, amount, unit, accrue, status, remark, gram_weight
                 FROM anc_product_rate
                 """ + where + " ORDER BY sort_no, id LIMIT ? OFFSET ?",
                 (rs, row) -> mapProduct(rs.getLong("id"), rs.getInt("sort_no"), rs.getString("product_name"),
                         rs.getString("category"), rs.getBigDecimal("amount"), rs.getString("unit"),
-                        rs.getInt("accrue"), rs.getInt("status"), rs.getString("remark")),
+                        rs.getInt("accrue"), rs.getInt("status"), rs.getString("remark"), rs.getBigDecimal("gram_weight")),
                 pageArgs.toArray());
         return new PageResult<>(total == null ? 0 : total, rows);
     }
@@ -88,7 +90,9 @@ public class AnchorCommissionService {
         if (!UNITS.contains(unit)) {
             throw new BusinessException("计提单位只能是每件或每公斤");
         }
-        int accrue = dto.getAccrue() == null ? ("cooked".equals(category) || "produce".equals(category) ? 0 : 1) : dto.getAccrue();
+        int accrue = dto.getAccrue() == null
+                ? ("cooked".equals(category) || "produce".equals(category) || "other".equals(category) || "trial".equals(category) ? 0 : 1)
+                : dto.getAccrue();
         if (accrue != 0 && accrue != 1) {
             throw new BusinessException("是否计提只能是 0 或 1");
         }
@@ -98,6 +102,10 @@ public class AnchorCommissionService {
         }
         int sortNo = dto.getSortNo() == null ? 0 : dto.getSortNo();
         BigDecimal amount = dto.getAmount().setScale(4, RoundingMode.HALF_UP);
+        BigDecimal grams = dto.getGramWeight() == null ? null : dto.getGramWeight().setScale(2, RoundingMode.HALF_UP);
+        if (grams != null && grams.signum() < 0) {
+            throw new BusinessException("单件克重不能为负");
+        }
         String remark = dto.getRemark() == null ? "" : dto.getRemark().trim();
         String user = currentUser();
         if (dto.getId() == null) {
@@ -109,9 +117,9 @@ public class AnchorCommissionService {
             }
             jdbc.update("""
                     INSERT INTO anc_product_rate
-                      (sort_no, product_name, category, amount, unit, accrue, status, remark, create_by, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                    """, sortNo, name, category, amount, unit, accrue, status, remark, user);
+                      (sort_no, product_name, category, amount, unit, gram_weight, accrue, status, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    """, sortNo, name, category, amount, unit, grams, accrue, status, remark, user);
             return;
         }
         Integer dup = jdbc.queryForObject("""
@@ -123,10 +131,10 @@ public class AnchorCommissionService {
         }
         int rows = jdbc.update("""
                 UPDATE anc_product_rate
-                SET sort_no = ?, product_name = ?, category = ?, amount = ?, unit = ?, accrue = ?,
+                SET sort_no = ?, product_name = ?, category = ?, amount = ?, unit = ?, gram_weight = ?, accrue = ?,
                     status = ?, remark = ?, update_by = ?
                 WHERE id = ? AND is_active = 1
-                """, sortNo, name, category, amount, unit, accrue, status, remark, user, dto.getId());
+                """, sortNo, name, category, amount, unit, grams, accrue, status, remark, user, dto.getId());
         if (rows == 0) {
             throw new BusinessException("提成标准不存在");
         }
@@ -210,11 +218,12 @@ public class AnchorCommissionService {
 
     public AncPreviewVO preview(AncPreviewDTO dto) {
         List<ProductRule> rules = jdbc.query("""
-                SELECT product_name, category, amount, unit, accrue
+                SELECT product_name, category, amount, unit, accrue, gram_weight
                 FROM anc_product_rate
                 WHERE is_active = 1 AND status = 0
                 """, (rs, row) -> new ProductRule(rs.getString("product_name"), rs.getString("category"),
-                rs.getBigDecimal("amount"), rs.getString("unit"), rs.getInt("accrue") == 1));
+                rs.getBigDecimal("amount"), rs.getString("unit"), rs.getInt("accrue") == 1,
+                rs.getBigDecimal("gram_weight")));
         LineResult line = AnchorCommissionCalculator.calcLine(dto.getProductName(), dto.getSpec(), dto.getQty(),
                 dto.getPayable(), dto.getFreight(), dto.getRefundAmount(), Boolean.TRUE.equals(dto.getRefundAgreed()),
                 rules);
@@ -311,8 +320,54 @@ public class AnchorCommissionService {
         return rows;
     }
 
+    @Transactional
+    public int ensureProductNames(java.util.Collection<String> names) {
+        if (names == null || names.isEmpty()) {
+            return 0;
+        }
+        Map<String, Long> existing = new HashMap<>();
+        jdbc.query("SELECT id, product_name FROM anc_product_rate WHERE is_active = 1", rs -> {
+            existing.putIfAbsent(AnchorCommissionCalculator.normalizeName(rs.getString("product_name")), rs.getLong("id"));
+        });
+        String user = currentUser();
+        int inserted = 0;
+        for (String raw : names) {
+            if (!StringUtils.hasText(raw)) {
+                continue;
+            }
+            String name = raw.trim();
+            if (name.length() > 200) {
+                name = name.substring(0, 200);
+            }
+            String key = AnchorCommissionCalculator.normalizeName(name);
+            if (key.isEmpty() || existing.containsKey(key)) {
+                continue;
+            }
+            jdbc.update("""
+                    INSERT INTO anc_product_rate
+                      (sort_no, product_name, category, amount, unit, gram_weight, accrue, status, remark, create_by, is_active)
+                    VALUES (0, ?, 'other', 0, 'piece', NULL, 0, 0, '从销售明细或售后退款同步，待补提成标准和克重', ?, 1)
+                    """, name, user);
+            existing.put(key, 0L);
+            inserted++;
+        }
+        return inserted;
+    }
+
+    public int syncProductNamesFromOrders() {
+        List<String> names = new ArrayList<>();
+        jdbc.query("""
+                SELECT DISTINCT product_name FROM anc_sale_line WHERE is_active = 1 AND product_name <> ''
+                UNION
+                SELECT DISTINCT product_name FROM anc_refund WHERE is_active = 1 AND product_name <> ''
+                """, rs -> {
+            names.add(rs.getString("product_name"));
+        });
+        return ensureProductNames(names);
+    }
+
     private static AncProductRateVO mapProduct(long id, int sortNo, String name, String category, BigDecimal amount,
-                                                String unit, int accrue, int status, String remark) {
+                                                String unit, int accrue, int status, String remark, BigDecimal gramWeight) {
         AncProductRateVO vo = new AncProductRateVO();
         vo.setId(id);
         vo.setSortNo(sortNo);
@@ -325,6 +380,7 @@ public class AnchorCommissionService {
         vo.setAccrue(accrue);
         vo.setStatus(status);
         vo.setRemark(remark);
+        vo.setGramWeight(gramWeight);
         return vo;
     }
 

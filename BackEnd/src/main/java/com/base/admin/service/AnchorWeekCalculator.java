@@ -33,23 +33,24 @@ public final class AnchorWeekCalculator {
     }
 
     /**
-     * 有达人 ID 时只按达人档案归属，不再用支付时间改派。
-     * 达人 ID 为空时，支付时间落在开播与下播之间；多场重合取开播更晚的一场。
+     * 主播不挂渠道。支付时间落在排班的开播与下播之间，渠道用这场排班的店铺。
+     * 订单上如果写了渠道，只对这一渠道的场次。多场重合取开播更晚的一场。
+     * 达人 ID 是店铺达人，不拿来认人。
      */
-    public static Attribution attribute(String talentId, Long matchedAnchorId, String matchedChannel,
-                                        LocalDateTime payTime, List<Session> sessions) {
-        if (talentId != null && !talentId.isBlank()) {
-            if (matchedAnchorId != null && matchedAnchorId > 0 && matchedChannel != null && !matchedChannel.isBlank()) {
-                return new Attribution(matchedAnchorId, matchedChannel, "talent");
-            }
-            return new Attribution(0L, "", "none");
-        }
+    public static Attribution attribute(LocalDateTime payTime, String saleChannel, List<Session> sessions) {
         if (payTime == null || sessions == null || sessions.isEmpty()) {
             return new Attribution(0L, "", "none");
         }
+        String channel = saleChannel == null ? "" : saleChannel.trim();
         Session best = null;
         for (Session session : sessions) {
             if (session.start == null || session.end == null || session.anchorId <= 0) {
+                continue;
+            }
+            if (session.channelCode == null || session.channelCode.isBlank()) {
+                continue;
+            }
+            if (!channel.isEmpty() && !channel.equals(session.channelCode)) {
                 continue;
             }
             if (payTime.isBefore(session.start) || payTime.isAfter(session.end)) {
@@ -60,7 +61,7 @@ public final class AnchorWeekCalculator {
                 best = session;
             }
         }
-        if (best == null || best.channelCode == null || best.channelCode.isBlank()) {
+        if (best == null) {
             return new Attribution(0L, "", "none");
         }
         return new Attribution(best.anchorId, best.channelCode, "schedule");

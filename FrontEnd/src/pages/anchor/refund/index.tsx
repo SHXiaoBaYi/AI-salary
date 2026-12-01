@@ -7,6 +7,7 @@ import ActionButtons from '@/components/Buttons/ActionButtons';
 import PermissionButton from '@/components/Buttons/PermissionButton';
 import tools from '@/utils/tools';
 import { deleteAncRefundApi, pageAncRefundsApi, saveAncRefundApi, type AncRefund } from '@/api/payroll';
+import { AnchorExcelButton } from '@/pages/anchor/excel';
 
 const AGREED = '同意退款，退款成功';
 
@@ -115,6 +116,11 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
         scroll={{ x: 1200 }}
         headerTitle='售后退款'
         toolBarRender={() => [
+          <AnchorExcelButton
+            key='import'
+            kind='refund'
+            onDone={() => actionRef.current?.reload()}
+          />,
           <PermissionButton
             key='add'
             perm='payroll:anchor:edit'

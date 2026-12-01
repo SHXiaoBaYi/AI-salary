@@ -19,6 +19,7 @@ com\base\admin\domain\vo\SysAiProviderTestVO.class
 com\base\admin\controller\PayrollBulletinController.class
 com\base\admin\domain\vo\PayDingTalkPullVO.class
 com\base\admin\service\DingTalkAppService$Stored.class
+com\base\admin\service\AnchorImportSupport.class
 com\base\admin\service\PayrollDingTalkPullService$Staff.class
 com\base\admin\domain\vo\AncRefundVO.class
 com\base\admin\service\PayrollSocialCalcService$EmployeeSocial.class
@@ -55,6 +56,7 @@ com\base\admin\domain\dto\PayRewardQueryDTO.class
 com\base\admin\service\SysUserService.class
 com\base\admin\domain\vo\PayMonthPullStatusVO$Item.class
 com\base\admin\service\DingTalkAppService$Credential.class
+com\base\admin\controller\AnchorImportController.class
 com\base\admin\domain\vo\AncPolicyExampleVO.class
 com\base\admin\controller\SysLoginController.class
 com\base\admin\domain\vo\AncWeekResultVO$AncWeekBillVO.class
@@ -64,6 +66,7 @@ com\base\admin\domain\vo\PayPostVO.class
 com\base\admin\domain\dto\RoleDTO.class
 com\base\admin\service\PayrollDingTalkPullService.class
 com\base\admin\service\SysMenuService.class
+com\base\admin\service\AnchorImportSupport$FanRow.class
 com\base\admin\service\AiChatService$CallFailedException.class
 com\base\admin\service\PayrollRewardService$Parsed.class
 com\base\admin\domain\vo\MenuVO.class
@@ -106,6 +109,7 @@ com\base\admin\service\PayrollEmployeeService.class
 com\base\admin\common\PageQuery.class
 com\base\admin\service\PayrollDingTalkSyncService.class
 com\base\admin\service\PayrollRewardService$Staff.class
+com\base\admin\service\AnchorImportService.class
 com\base\admin\domain\vo\PayDingTalkSyncVO.class
 com\base\admin\domain\vo\PayLateRuleVO.class
 com\base\admin\domain\dto\PaySocialRuleItemDTO.class
@@ -116,13 +120,14 @@ com\base\admin\service\AnchorWeekCalculator.class
 com\base\admin\controller\PayrollCalendarController.class
 com\base\admin\domain\dto\DingTalkAppDTO.class
 com\base\admin\service\PayrollBulletinSyncService$Category.class
+com\base\admin\service\AnchorImportSupport$RefundRow.class
 com\base\admin\domain\vo\DingTalkAppVO.class
 com\base\admin\util\IpUtils.class
 com\base\admin\domain\dto\AncSaleLineDTO.class
 com\base\admin\controller\PayrollAttendanceController.class
 com\base\admin\controller\SysRoleController.class
 com\base\admin\domain\vo\PayDeptVO.class
-com\base\admin\service\AnchorWeekService$AnchorRef.class
+com\base\admin\service\AnchorImportSupport$Header.class
 com\base\admin\config\SecurityConfig.class
 com\base\admin\domain\dto\PaySocialRuleDTO.class
 com\base\admin\domain\entity\SysUserRole.class
@@ -141,6 +146,7 @@ com\base\admin\service\PayrollWageExportService$Line.class
 com\base\admin\domain\dto\PayWageExportDTO.class
 com\base\admin\service\PayrollSocialCalcService$Item.class
 com\base\admin\service\AnchorCommissionService.class
+com\base\admin\domain\vo\AncImportResultVO.class
 com\base\admin\aspect\LogAspect.class
 com\base\admin\domain\dto\AncWeekQueryDTO.class
 com\base\admin\common\Result.class
@@ -214,6 +220,7 @@ com\base\admin\domain\dto\MenuDTO.class
 com\base\admin\domain\dto\PayPostDTO.class
 com\base\admin\security\LoginUser.class
 com\base\admin\domain\dto\UserRoleDTO.class
+com\base\admin\service\AnchorImportSupport$HostRow.class
 com\base\admin\service\AnchorLiveService.class
 com\base\admin\service\AnchorRosterService$ResolvedAnchor.class
 com\base\admin\controller\PayrollPerformanceController.class
@@ -249,10 +256,12 @@ com\base\admin\mapper\SysUserRoleMapper.class
 com\base\admin\domain\dto\PayPeriodDTO.class
 com\base\admin\domain\vo\PayRewardVO.class
 com\base\admin\config\AiSchemaMigrator.class
+com\base\admin\service\AnchorImportSupport$RateRow.class
 com\base\admin\service\PayrollFeeService.class
 com\base\admin\domain\vo\AncAnchorVO.class
 com\base\admin\domain\vo\MenuVO$MenuVOBuilder.class
 com\base\admin\domain\dto\PayDeptDTO.class
+com\base\admin\service\AnchorImportSupport$FanRead.class
 com\base\admin\domain\dto\AncChannelSaveDTO.class
 com\base\admin\service\DingTalkForceLoginTicketStore$Entry.class
 com\base\admin\domain\vo\PayAttendanceSummaryVO.class
@@ -261,11 +270,14 @@ com\base\admin\service\AnchorWeekCalculator$Session.class
 com\base\admin\domain\dto\PayWorkCalendarSaveDTO.class
 com\base\admin\domain\dto\PayDeptQueryDTO.class
 com\base\admin\service\PayrollDingTalkSyncService$DingUser.class
+com\base\admin\service\AnchorImportSupport$ScheduleRow.class
 com\base\admin\domain\dto\PayBulletinQueryDTO.class
 com\base\admin\config\DingTalkProperties.class
+com\base\admin\service\AnchorImportSupport$SaleRow.class
 com\base\admin\service\PayrollAttendanceSummaryService.class
 com\base\admin\service\PayrollAttendanceSyncService$Row.class
 com\base\admin\service\PayrollSocialCalcService.class
+com\base\admin\service\AnchorImportSupport$RateRead.class
 com\base\admin\domain\entity\SysOperLog.class
 com\base\admin\service\DingTalkAuthService.class
 com\base\admin\domain\dto\PayGradeQueryDTO.class

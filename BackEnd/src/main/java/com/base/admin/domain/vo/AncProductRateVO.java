@@ -33,6 +33,9 @@ public class AncProductRateVO {
     @Schema(description = "单位名称")
     private String unitLabel;
 
+    @Schema(description = "单件克重，克")
+    private BigDecimal gramWeight;
+
     @Schema(description = "1计提 0不计提")
     private Integer accrue;
 

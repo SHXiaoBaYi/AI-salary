@@ -66,11 +66,11 @@ class AnchorCommissionCalculatorTest {
     }
 
     @Test
-    void longerProductNameWins() {
-        assertEquals("南疆牧场冷鲜羊肉", AnchorCommissionCalculator.match("南疆牧场冷鲜羊肉 1kg", RULES).keyword());
-        assertEquals("南疆-乳羔羊全羊", AnchorCommissionCalculator.match("南疆-乳羔羊全羊礼盒", RULES).keyword());
-        assertEquals("草膘牛精品牛腿肉", AnchorCommissionCalculator.match("草膘牛精品牛腿肉", RULES).keyword());
-        assertEquals("冷鲜羊肉", AnchorCommissionCalculator.match("北疆冷鲜羊肉", RULES).keyword());
+    void productNameMatchesTheFullTitle() {
+        assertEquals("南疆牧场冷鲜羊肉", AnchorCommissionCalculator.match("南疆牧场冷鲜羊肉", RULES).keyword());
+        assertEquals("南疆牧场冷鲜羊肉", AnchorCommissionCalculator.match("南疆牧场 冷鲜羊肉", RULES).keyword());
+        assertNull(AnchorCommissionCalculator.match("北疆冷鲜羊肉", RULES));
+        assertNull(AnchorCommissionCalculator.match("南疆-乳羔羊全羊礼盒", RULES));
     }
 
     @Test
@@ -79,12 +79,18 @@ class AnchorCommissionCalculatorTest {
                 null, null, null, false, RULES);
         assertEquals(new BigDecimal("160.00"), premium.productCommission());
 
-        var cold = AnchorCommissionCalculator.calcLine("北疆冷鲜羊肉", "500g", new BigDecimal("4"),
+        var cold = AnchorCommissionCalculator.calcLine("冷鲜羊肉", "500g", new BigDecimal("4"),
                 null, null, null, false, RULES);
         assertEquals(0, new BigDecimal("500").compareTo(cold.gramsPerUnit()));
         assertEquals(new BigDecimal("0.60"), cold.productCommission());
 
-        var cooked = AnchorCommissionCalculator.calcLine("招牌熟食拼盘", "", BigDecimal.ONE,
+        var weighed = AnchorCommissionCalculator.calcLine("小巴依原切羊肉卷", "精品羊肉卷", BigDecimal.ONE,
+                null, null, null, false,
+                List.of(new ProductRule("小巴依原切羊肉卷", "cold", new BigDecimal("0.30"), "kg", true, new BigDecimal("240"))));
+        assertEquals(0, new BigDecimal("240").compareTo(weighed.gramsPerUnit()));
+        assertEquals(new BigDecimal("0.07"), weighed.productCommission());
+
+        var cooked = AnchorCommissionCalculator.calcLine("熟食", "", BigDecimal.ONE,
                 null, null, null, false, RULES);
         assertEquals(new BigDecimal("0.00"), cooked.productCommission());
         assertEquals("熟食系列", cooked.categoryLabel());
