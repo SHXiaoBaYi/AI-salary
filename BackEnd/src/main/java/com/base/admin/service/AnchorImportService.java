@@ -189,37 +189,48 @@ public class AnchorImportService {
             BigDecimal payable = scale(row.payable(), 2);
             BigDecimal freight = scale(row.freight(), 2);
             BigDecimal refundFreight = scale(row.refundFreight(), 2);
+            Object[] values = refundImportArgs(row, amount, payable, freight, refundFreight, arrival);
             if (id == null) {
+                Object[] insert = new Object[values.length + 1];
+                System.arraycopy(values, 0, insert, 0, values.length);
+                insert[values.length] = user();
                 jdbc.update("""
                         INSERT INTO anc_refund
                           (after_sale_no, order_no, sub_order_no, product_name, product_id, payable_amount, freight_amount,
-                           ship_status, after_sale_type, refund_goods_amount, refund_freight_amount, after_sale_status,
-                           apply_time, refund_method, after_sale_reason, agree_time, merchant_refund_time, arrival_time,
-                           finish_time, merchant_code, shop_name, refund_time, remark, create_by, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                        """, trim(row.afterSaleNo(), 40), trim(row.orderNo(), 40), row.subOrderNo(),
-                        trim(row.productName(), 200), trim(row.productId(), 40), payable, freight,
-                        trim(row.shipStatus(), 32), trim(row.afterSaleType(), 32), amount, refundFreight,
-                        trim(row.status(), 64), stamp(row.applyTime()), trim(row.refundMethod(), 32),
-                        trim(row.reason(), 200), stamp(row.agreeTime()), stamp(row.merchantRefundTime()), arrival,
-                        stamp(row.finishTime()), trim(row.merchantCode(), 40), trim(row.shopName(), 80),
-                        arrival, trim(row.remark(), 500), user());
+                           pay_discount, tax_amount, ship_status, after_sale_type, refund_goods_amount, refund_freight_amount,
+                           refund_pay_discount, refund_tax_amount, after_sale_status, apply_time, refund_method,
+                           voucher_uploaded, after_sale_reason, reason_tag, return_logistics_no, return_exception,
+                           return_ship_time, return_logistics_company, auto_deadline, agree_time, merchant_refund_time,
+                           arrival_time, close_time, return_address, return_contact, return_phone, arbitration_status,
+                           dispute_party, fast_refund, reject_sign_refund, ship_logistics_no, ship_logistics_status,
+                           exchange_logistics_no, return_logistics_status, finish_time, order_remark, buyer_remark,
+                           merchant_code, shop_name, row_tag, refund_time, remark, operator_name, negotiate_log,
+                           exchange_product, create_by, is_active)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                        """, insert);
                 result.setInserted(result.getInserted() + 1);
             } else {
+                Object[] update = new Object[values.length + 1];
+                System.arraycopy(values, 0, update, 0, values.length);
+                update[values.length] = user();
+                update = java.util.Arrays.copyOf(update, update.length + 1);
+                update[update.length - 1] = id;
                 jdbc.update("""
                         UPDATE anc_refund
-                        SET order_no = ?, product_name = ?, product_id = ?, payable_amount = ?, freight_amount = ?,
-                            ship_status = ?, after_sale_type = ?, refund_goods_amount = ?, refund_freight_amount = ?,
-                            after_sale_status = ?, apply_time = ?, refund_method = ?, after_sale_reason = ?,
-                            agree_time = ?, merchant_refund_time = ?, arrival_time = ?, finish_time = ?,
-                            merchant_code = ?, shop_name = ?, refund_time = ?, remark = ?, update_by = ?
+                        SET after_sale_no = ?, order_no = ?, sub_order_no = ?, product_name = ?, product_id = ?,
+                            payable_amount = ?, freight_amount = ?, pay_discount = ?, tax_amount = ?, ship_status = ?,
+                            after_sale_type = ?, refund_goods_amount = ?, refund_freight_amount = ?, refund_pay_discount = ?,
+                            refund_tax_amount = ?, after_sale_status = ?, apply_time = ?, refund_method = ?,
+                            voucher_uploaded = ?, after_sale_reason = ?, reason_tag = ?, return_logistics_no = ?,
+                            return_exception = ?, return_ship_time = ?, return_logistics_company = ?, auto_deadline = ?,
+                            agree_time = ?, merchant_refund_time = ?, arrival_time = ?, close_time = ?, return_address = ?,
+                            return_contact = ?, return_phone = ?, arbitration_status = ?, dispute_party = ?, fast_refund = ?,
+                            reject_sign_refund = ?, ship_logistics_no = ?, ship_logistics_status = ?, exchange_logistics_no = ?,
+                            return_logistics_status = ?, finish_time = ?, order_remark = ?, buyer_remark = ?, merchant_code = ?,
+                            shop_name = ?, row_tag = ?, refund_time = ?, remark = ?, operator_name = ?, negotiate_log = ?,
+                            exchange_product = ?, update_by = ?
                         WHERE id = ? AND is_active = 1
-                        """, trim(row.orderNo(), 40), trim(row.productName(), 200), trim(row.productId(), 40),
-                        payable, freight, trim(row.shipStatus(), 32), trim(row.afterSaleType(), 32), amount, refundFreight,
-                        trim(row.status(), 64), stamp(row.applyTime()), trim(row.refundMethod(), 32),
-                        trim(row.reason(), 200), stamp(row.agreeTime()), stamp(row.merchantRefundTime()), arrival,
-                        stamp(row.finishTime()), trim(row.merchantCode(), 40), trim(row.shopName(), 80),
-                        arrival, trim(row.remark(), 500), user(), id);
+                        """, update);
                 result.setUpdated(result.getUpdated() + 1);
             }
         }
@@ -410,6 +421,28 @@ public class AnchorImportService {
     private Long oneLong(String sql, Object... args) {
         List<Long> rows = jdbc.query(sql, (rs, row) -> rs.getLong(1), args);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private static Object[] refundImportArgs(RefundRow row, BigDecimal amount, BigDecimal payable, BigDecimal freight,
+                                              BigDecimal refundFreight, Timestamp arrival) {
+        return new Object[]{
+                trim(row.afterSaleNo(), 40), trim(row.orderNo(), 40), row.subOrderNo(),
+                trim(row.productName(), 200), trim(row.productId(), 40), payable, freight,
+                trim(row.payDiscount(), 32), scale(row.taxAmount(), 2), trim(row.shipStatus(), 32),
+                trim(row.afterSaleType(), 32), amount, refundFreight, trim(row.refundPayDiscount(), 32),
+                scale(row.refundTax(), 2), trim(row.status(), 64), stamp(row.applyTime()), trim(row.refundMethod(), 32),
+                trim(row.voucherUploaded(), 16), trim(row.reason(), 200), trim(row.reasonTag(), 100),
+                trim(row.returnLogisticsNo(), 64), trim(row.returnException(), 64), stamp(row.returnShipTime()),
+                trim(row.returnLogisticsCompany(), 64), stamp(row.autoDeadline()), stamp(row.agreeTime()),
+                stamp(row.merchantRefundTime()), arrival, stamp(row.closeTime()), trim(row.returnAddress(), 255),
+                trim(row.returnContact(), 50), trim(row.returnPhone(), 32), trim(row.arbitrationStatus(), 32),
+                trim(row.disputeParty(), 64), trim(row.fastRefund(), 8), trim(row.rejectSignRefund(), 8),
+                trim(row.shipLogisticsNo(), 64), trim(row.shipLogisticsStatus(), 32), trim(row.exchangeLogisticsNo(), 64),
+                trim(row.returnLogisticsStatus(), 32), stamp(row.finishTime()), trim(row.orderRemark(), 500),
+                trim(row.buyerRemark(), 500), trim(row.merchantCode(), 40), trim(row.shopName(), 80),
+                trim(row.rowTag(), 100), arrival, trim(row.remark(), 500), trim(row.operatorName(), 200),
+                trim(row.negotiateLog(), 1000), trim(row.exchangeProduct(), 200)
+        };
     }
 
     private static BigDecimal scale(BigDecimal value, int digits) {

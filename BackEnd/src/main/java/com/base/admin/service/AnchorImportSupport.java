@@ -36,11 +36,16 @@ public final class AnchorImportSupport {
             "(\\d{1,2})\\s*[:：]\\s*(\\d{2})\\s*[-~～到至]+\\s*(\\d{1,2})\\s*[:：]\\s*(\\d{2})");
     private static final Pattern YEAR = Pattern.compile("(20\\d{2})");
     private static final Pattern MONTH_DAY = Pattern.compile("(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*日?");
+    /** 与抖店「售后单」导出列一致，见仓库根目录售后单样表。 */
     private static final String[] REFUND_HEADERS = {
             "售后单号", "订单号", "商品单号", "商品名称", "商品ID", "应付金额（元）", "商品运费（元）",
-            "商品发货状态", "售后类型", "退商品金额（元）", "退运费金额（元）", "售后状态", "售后申请时间",
-            "退款方式", "售后原因", "同意售后申请时间", "商家退款时间", "用户到账时间", "售后完结时间",
-            "商家编码", "门店名称", "售后备注"
+            "支付优惠（元）", "商品税费（元）", "商品发货状态", "售后类型", "退商品金额（元）", "退运费金额（元）",
+            "退支付优惠（元）", "退税费金额（元）", "售后状态", "售后申请时间", "退款方式", "是否已上传退款凭证",
+            "售后原因", "售后原因标签", "退货物流单号", "退货异常", "退货发货时间", "退货物流公司", "自动处理截止时间",
+            "同意售后申请时间", "商家退款时间", "用户到账时间", "售后关闭时间", "商家退货地址", "商家退货联系人姓名",
+            "商家退货联系人电话", "仲裁状态", "纠纷责任方", "是否极速退款", "是否拒签后退款", "发货物流单号",
+            "发货物流状态", "换货物流单号", "退货物流状态", "售后完结时间", "订单备注", "用户售后说明", "售后备注",
+            "操作人", "协商记录", "换货商品信息", "商家编码", "门店名称", "标签"
     };
     private static final String[] SALE_HEADERS = {
             "主订单编号", "子订单编号", "选购商品", "商品规格", "商品数量", "商品ID", "商家编码", "商品单价",
@@ -72,11 +77,19 @@ public final class AnchorImportSupport {
     }
 
     public record RefundRow(String afterSaleNo, String orderNo, String subOrderNo, String productName,
-                            String productId, BigDecimal payable, BigDecimal freight, String shipStatus,
-                            String afterSaleType, BigDecimal amount, BigDecimal refundFreight, String status,
-                            LocalDateTime applyTime, String refundMethod, String reason, LocalDateTime agreeTime,
-                            LocalDateTime merchantRefundTime, LocalDateTime arrivalTime, LocalDateTime finishTime,
-                            String merchantCode, String shopName, String remark) {
+                            String productId, BigDecimal payable, BigDecimal freight, String payDiscount,
+                            BigDecimal taxAmount, String shipStatus, String afterSaleType, BigDecimal amount,
+                            BigDecimal refundFreight, String refundPayDiscount, BigDecimal refundTax, String status,
+                            LocalDateTime applyTime, String refundMethod, String voucherUploaded, String reason,
+                            String reasonTag, String returnLogisticsNo, String returnException,
+                            LocalDateTime returnShipTime, String returnLogisticsCompany, LocalDateTime autoDeadline,
+                            LocalDateTime agreeTime, LocalDateTime merchantRefundTime, LocalDateTime arrivalTime,
+                            LocalDateTime closeTime, String returnAddress, String returnContact, String returnPhone,
+                            String arbitrationStatus, String disputeParty, String fastRefund, String rejectSignRefund,
+                            String shipLogisticsNo, String shipLogisticsStatus, String exchangeLogisticsNo,
+                            String returnLogisticsStatus, LocalDateTime finishTime, String orderRemark,
+                            String buyerRemark, String remark, String operatorName, String negotiateLog,
+                            String exchangeProduct, String merchantCode, String shopName, String rowTag) {
     }
 
     public record ScheduleRow(LocalDateTime start, LocalDateTime end, String channelCode, String anchorName,
@@ -265,21 +278,50 @@ public final class AnchorImportSupport {
                     digits(plain(cell(row, found.cols.get("productId"), fmt))),
                     money(cell(row, found.cols.get("payable"), fmt), BigDecimal.ZERO),
                     money(cell(row, found.cols.get("freight"), fmt), BigDecimal.ZERO),
+                    plain(cell(row, found.cols.get("payDiscount"), fmt)),
+                    money(cell(row, found.cols.get("goodsTax"), fmt), BigDecimal.ZERO),
                     plain(cell(row, found.cols.get("shipStatus"), fmt)),
                     plain(cell(row, found.cols.get("afterType"), fmt)),
                     money(amountText, BigDecimal.ZERO),
                     money(cell(row, found.cols.get("refundFreight"), fmt), BigDecimal.ZERO),
+                    plain(cell(row, found.cols.get("refundPayDiscount"), fmt)),
+                    money(cell(row, found.cols.get("refundTax"), fmt), BigDecimal.ZERO),
                     plain(cell(row, found.cols.get("afterStatus"), fmt)),
                     dateTime(at(row, found.cols.get("applyTime")), fmt),
                     plain(cell(row, found.cols.get("refundMethod"), fmt)),
+                    plain(cell(row, found.cols.get("voucher"), fmt)),
                     plain(cell(row, found.cols.get("reason"), fmt)),
+                    plain(cell(row, found.cols.get("reasonTag"), fmt)),
+                    plain(cell(row, found.cols.get("returnNo"), fmt)),
+                    plain(cell(row, found.cols.get("returnException"), fmt)),
+                    dateTime(at(row, found.cols.get("returnShipTime")), fmt),
+                    plain(cell(row, found.cols.get("returnCompany"), fmt)),
+                    dateTime(at(row, found.cols.get("autoDeadline")), fmt),
                     dateTime(at(row, found.cols.get("agreeTime")), fmt),
                     dateTime(at(row, found.cols.get("merchantRefundTime")), fmt),
                     dateTime(at(row, found.cols.get("arrivalTime")), fmt),
+                    dateTime(at(row, found.cols.get("closeTime")), fmt),
+                    plain(cell(row, found.cols.get("returnAddress"), fmt)),
+                    plain(cell(row, found.cols.get("returnContact"), fmt)),
+                    plain(cell(row, found.cols.get("returnPhone"), fmt)),
+                    plain(cell(row, found.cols.get("arbitration"), fmt)),
+                    plain(cell(row, found.cols.get("disputeParty"), fmt)),
+                    plain(cell(row, found.cols.get("fastRefund"), fmt)),
+                    plain(cell(row, found.cols.get("rejectSign"), fmt)),
+                    plain(cell(row, found.cols.get("shipNo"), fmt)),
+                    plain(cell(row, found.cols.get("shipLogisticsStatus"), fmt)),
+                    plain(cell(row, found.cols.get("exchangeNo"), fmt)),
+                    plain(cell(row, found.cols.get("returnLogisticsStatus"), fmt)),
                     dateTime(at(row, found.cols.get("finishTime")), fmt),
+                    plain(cell(row, found.cols.get("orderRemark"), fmt)),
+                    plain(cell(row, found.cols.get("buyerRemark"), fmt)),
+                    plain(firstText(row, fmt, found.cols, "afterRemark", "remark")),
+                    plain(cell(row, found.cols.get("operatorName"), fmt)),
+                    plain(cell(row, found.cols.get("negotiate"), fmt)),
+                    plain(cell(row, found.cols.get("exchangeProduct"), fmt)),
                     plain(cell(row, found.cols.get("merchantCode"), fmt)),
                     plain(cell(row, found.cols.get("shop"), fmt)),
-                    plain(firstText(row, fmt, found.cols, "afterRemark", "remark"))));
+                    plain(cell(row, found.cols.get("rowTag"), fmt))));
         }
         return rows;
     }
@@ -773,6 +815,8 @@ public final class AnchorImportSupport {
             case "商品单价" -> "price";
             case "订单应付金额", "应付金额", "应付金额（元）" -> "payable";
             case "运费", "商品运费（元）" -> "freight";
+            case "支付优惠（元）", "支付优惠" -> "payDiscount";
+            case "商品税费（元）", "商品税费" -> "goodsTax";
             case "支付完成时间" -> "payTime";
             case "订单状态" -> "orderStatus";
             case "达人ID" -> "talentId";
@@ -794,6 +838,33 @@ public final class AnchorImportSupport {
             case "售后类型" -> "afterType";
             case "商品发货状态" -> "shipStatus";
             case "退运费金额（元）", "退运费金额" -> "refundFreight";
+            case "退支付优惠（元）", "退支付优惠" -> "refundPayDiscount";
+            case "退税费金额（元）", "退税费金额" -> "refundTax";
+            case "是否已上传退款凭证" -> "voucher";
+            case "售后原因标签" -> "reasonTag";
+            case "退货物流单号" -> "returnNo";
+            case "退货异常" -> "returnException";
+            case "退货发货时间" -> "returnShipTime";
+            case "退货物流公司" -> "returnCompany";
+            case "自动处理截止时间" -> "autoDeadline";
+            case "售后关闭时间" -> "closeTime";
+            case "商家退货地址" -> "returnAddress";
+            case "商家退货联系人姓名" -> "returnContact";
+            case "商家退货联系人电话" -> "returnPhone";
+            case "仲裁状态" -> "arbitration";
+            case "纠纷责任方" -> "disputeParty";
+            case "是否极速退款" -> "fastRefund";
+            case "是否拒签后退款" -> "rejectSign";
+            case "发货物流单号" -> "shipNo";
+            case "发货物流状态" -> "shipLogisticsStatus";
+            case "换货物流单号" -> "exchangeNo";
+            case "退货物流状态" -> "returnLogisticsStatus";
+            case "订单备注" -> "orderRemark";
+            case "用户售后说明" -> "buyerRemark";
+            case "操作人" -> "operatorName";
+            case "协商记录" -> "negotiate";
+            case "换货商品信息" -> "exchangeProduct";
+            case "标签" -> "rowTag";
             case "商品ID" -> "productId";
             case "商家编码" -> "merchantCode";
             case "日期" -> "date";

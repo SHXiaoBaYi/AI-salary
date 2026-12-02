@@ -853,22 +853,51 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                   product_id           VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '商品ID',
                   payable_amount       DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '应付金额（元）',
                   freight_amount       DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '商品运费（元）',
+                  pay_discount         VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '支付优惠（元）',
+                  tax_amount           DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '商品税费（元）',
                   ship_status          VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '商品发货状态',
                   after_sale_type      VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '售后类型',
                   refund_goods_amount  DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '退商品金额（元）',
                   refund_freight_amount DECIMAL(12,2) NOT NULL DEFAULT 0     COMMENT '退运费金额（元）',
+                  refund_pay_discount  VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '退支付优惠（元）',
+                  refund_tax_amount    DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '退税费金额（元）',
                   after_sale_status    VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '售后状态',
                   apply_time           DATETIME      NULL                    COMMENT '售后申请时间',
                   refund_method        VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '退款方式',
+                  voucher_uploaded     VARCHAR(16)   NOT NULL DEFAULT ''     COMMENT '是否已上传退款凭证',
                   after_sale_reason    VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '售后原因',
+                  reason_tag           VARCHAR(100)  NOT NULL DEFAULT ''     COMMENT '售后原因标签',
+                  return_logistics_no  VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '退货物流单号',
+                  return_exception     VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '退货异常',
+                  return_ship_time     DATETIME      NULL                    COMMENT '退货发货时间',
+                  return_logistics_company VARCHAR(64) NOT NULL DEFAULT ''   COMMENT '退货物流公司',
+                  auto_deadline        DATETIME      NULL                    COMMENT '自动处理截止时间',
                   agree_time           DATETIME      NULL                    COMMENT '同意售后申请时间',
                   merchant_refund_time DATETIME      NULL                    COMMENT '商家退款时间',
                   arrival_time         DATETIME      NULL                    COMMENT '用户到账时间',
+                  close_time           DATETIME      NULL                    COMMENT '售后关闭时间',
+                  return_address       VARCHAR(255)  NOT NULL DEFAULT ''     COMMENT '商家退货地址',
+                  return_contact       VARCHAR(50)   NOT NULL DEFAULT ''     COMMENT '商家退货联系人姓名',
+                  return_phone         VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '商家退货联系人电话',
+                  arbitration_status   VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '仲裁状态',
+                  dispute_party        VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '纠纷责任方',
+                  fast_refund          VARCHAR(8)    NOT NULL DEFAULT ''     COMMENT '是否极速退款',
+                  reject_sign_refund   VARCHAR(8)    NOT NULL DEFAULT ''     COMMENT '是否拒签后退款',
+                  ship_logistics_no    VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '发货物流单号',
+                  ship_logistics_status VARCHAR(32)  NOT NULL DEFAULT ''     COMMENT '发货物流状态',
+                  exchange_logistics_no VARCHAR(64)  NOT NULL DEFAULT ''     COMMENT '换货物流单号',
+                  return_logistics_status VARCHAR(32) NOT NULL DEFAULT ''    COMMENT '退货物流状态',
                   finish_time          DATETIME      NULL                    COMMENT '售后完结时间',
+                  order_remark         VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '订单备注',
+                  buyer_remark         VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '用户售后说明',
+                  remark               VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '售后备注',
+                  operator_name        VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '操作人',
+                  negotiate_log        VARCHAR(1000) NOT NULL DEFAULT ''     COMMENT '协商记录',
+                  exchange_product     VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '换货商品信息',
                   merchant_code        VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '商家编码',
                   shop_name            VARCHAR(80)   NOT NULL DEFAULT ''     COMMENT '门店名称',
+                  row_tag              VARCHAR(100)  NOT NULL DEFAULT ''     COMMENT '标签',
                   refund_time          DATETIME      NULL                    COMMENT '用户到账时间',
-                  remark               VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '售后备注',
                   create_by            VARCHAR(50)   DEFAULT ''              COMMENT '创建者',
                   create_time          DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
                   update_by            VARCHAR(50)   DEFAULT ''              COMMENT '更新者',
@@ -1177,6 +1206,69 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 "ALTER TABLE anc_refund ADD COLUMN merchant_code VARCHAR(40) NOT NULL DEFAULT '' COMMENT '商家编码' AFTER finish_time");
         ensureColumn("anc_refund", "shop_name",
                 "ALTER TABLE anc_refund ADD COLUMN shop_name VARCHAR(80) NOT NULL DEFAULT '' COMMENT '门店名称' AFTER merchant_code");
+        ensureRefundExportColumns();
+    }
+
+    /** 抖店售后单导出里原来没落库的列。已有值不改，只补列。 */
+    private void ensureRefundExportColumns() {
+        ensureColumn("anc_refund", "pay_discount",
+                "ALTER TABLE anc_refund ADD COLUMN pay_discount VARCHAR(32) NOT NULL DEFAULT '' COMMENT '支付优惠（元）' AFTER freight_amount");
+        ensureColumn("anc_refund", "tax_amount",
+                "ALTER TABLE anc_refund ADD COLUMN tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT '商品税费（元）' AFTER pay_discount");
+        ensureColumn("anc_refund", "refund_pay_discount",
+                "ALTER TABLE anc_refund ADD COLUMN refund_pay_discount VARCHAR(32) NOT NULL DEFAULT '' COMMENT '退支付优惠（元）' AFTER refund_freight_amount");
+        ensureColumn("anc_refund", "refund_tax_amount",
+                "ALTER TABLE anc_refund ADD COLUMN refund_tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT '退税费金额（元）' AFTER refund_pay_discount");
+        ensureColumn("anc_refund", "voucher_uploaded",
+                "ALTER TABLE anc_refund ADD COLUMN voucher_uploaded VARCHAR(16) NOT NULL DEFAULT '' COMMENT '是否已上传退款凭证' AFTER refund_method");
+        ensureColumn("anc_refund", "reason_tag",
+                "ALTER TABLE anc_refund ADD COLUMN reason_tag VARCHAR(100) NOT NULL DEFAULT '' COMMENT '售后原因标签' AFTER after_sale_reason");
+        ensureColumn("anc_refund", "return_logistics_no",
+                "ALTER TABLE anc_refund ADD COLUMN return_logistics_no VARCHAR(64) NOT NULL DEFAULT '' COMMENT '退货物流单号' AFTER reason_tag");
+        ensureColumn("anc_refund", "return_exception",
+                "ALTER TABLE anc_refund ADD COLUMN return_exception VARCHAR(64) NOT NULL DEFAULT '' COMMENT '退货异常' AFTER return_logistics_no");
+        ensureColumn("anc_refund", "return_ship_time",
+                "ALTER TABLE anc_refund ADD COLUMN return_ship_time DATETIME NULL COMMENT '退货发货时间' AFTER return_exception");
+        ensureColumn("anc_refund", "return_logistics_company",
+                "ALTER TABLE anc_refund ADD COLUMN return_logistics_company VARCHAR(64) NOT NULL DEFAULT '' COMMENT '退货物流公司' AFTER return_ship_time");
+        ensureColumn("anc_refund", "auto_deadline",
+                "ALTER TABLE anc_refund ADD COLUMN auto_deadline DATETIME NULL COMMENT '自动处理截止时间' AFTER return_logistics_company");
+        ensureColumn("anc_refund", "close_time",
+                "ALTER TABLE anc_refund ADD COLUMN close_time DATETIME NULL COMMENT '售后关闭时间' AFTER arrival_time");
+        ensureColumn("anc_refund", "return_address",
+                "ALTER TABLE anc_refund ADD COLUMN return_address VARCHAR(255) NOT NULL DEFAULT '' COMMENT '商家退货地址' AFTER close_time");
+        ensureColumn("anc_refund", "return_contact",
+                "ALTER TABLE anc_refund ADD COLUMN return_contact VARCHAR(50) NOT NULL DEFAULT '' COMMENT '商家退货联系人姓名' AFTER return_address");
+        ensureColumn("anc_refund", "return_phone",
+                "ALTER TABLE anc_refund ADD COLUMN return_phone VARCHAR(32) NOT NULL DEFAULT '' COMMENT '商家退货联系人电话' AFTER return_contact");
+        ensureColumn("anc_refund", "arbitration_status",
+                "ALTER TABLE anc_refund ADD COLUMN arbitration_status VARCHAR(32) NOT NULL DEFAULT '' COMMENT '仲裁状态' AFTER return_phone");
+        ensureColumn("anc_refund", "dispute_party",
+                "ALTER TABLE anc_refund ADD COLUMN dispute_party VARCHAR(64) NOT NULL DEFAULT '' COMMENT '纠纷责任方' AFTER arbitration_status");
+        ensureColumn("anc_refund", "fast_refund",
+                "ALTER TABLE anc_refund ADD COLUMN fast_refund VARCHAR(8) NOT NULL DEFAULT '' COMMENT '是否极速退款' AFTER dispute_party");
+        ensureColumn("anc_refund", "reject_sign_refund",
+                "ALTER TABLE anc_refund ADD COLUMN reject_sign_refund VARCHAR(8) NOT NULL DEFAULT '' COMMENT '是否拒签后退款' AFTER fast_refund");
+        ensureColumn("anc_refund", "ship_logistics_no",
+                "ALTER TABLE anc_refund ADD COLUMN ship_logistics_no VARCHAR(64) NOT NULL DEFAULT '' COMMENT '发货物流单号' AFTER reject_sign_refund");
+        ensureColumn("anc_refund", "ship_logistics_status",
+                "ALTER TABLE anc_refund ADD COLUMN ship_logistics_status VARCHAR(32) NOT NULL DEFAULT '' COMMENT '发货物流状态' AFTER ship_logistics_no");
+        ensureColumn("anc_refund", "exchange_logistics_no",
+                "ALTER TABLE anc_refund ADD COLUMN exchange_logistics_no VARCHAR(64) NOT NULL DEFAULT '' COMMENT '换货物流单号' AFTER ship_logistics_status");
+        ensureColumn("anc_refund", "return_logistics_status",
+                "ALTER TABLE anc_refund ADD COLUMN return_logistics_status VARCHAR(32) NOT NULL DEFAULT '' COMMENT '退货物流状态' AFTER exchange_logistics_no");
+        ensureColumn("anc_refund", "order_remark",
+                "ALTER TABLE anc_refund ADD COLUMN order_remark VARCHAR(500) NOT NULL DEFAULT '' COMMENT '订单备注' AFTER finish_time");
+        ensureColumn("anc_refund", "buyer_remark",
+                "ALTER TABLE anc_refund ADD COLUMN buyer_remark VARCHAR(500) NOT NULL DEFAULT '' COMMENT '用户售后说明' AFTER order_remark");
+        ensureColumn("anc_refund", "operator_name",
+                "ALTER TABLE anc_refund ADD COLUMN operator_name VARCHAR(200) NOT NULL DEFAULT '' COMMENT '操作人' AFTER remark");
+        ensureColumn("anc_refund", "negotiate_log",
+                "ALTER TABLE anc_refund ADD COLUMN negotiate_log VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '协商记录' AFTER operator_name");
+        ensureColumn("anc_refund", "exchange_product",
+                "ALTER TABLE anc_refund ADD COLUMN exchange_product VARCHAR(200) NOT NULL DEFAULT '' COMMENT '换货商品信息' AFTER negotiate_log");
+        ensureColumn("anc_refund", "row_tag",
+                "ALTER TABLE anc_refund ADD COLUMN row_tag VARCHAR(100) NOT NULL DEFAULT '' COMMENT '标签' AFTER shop_name");
     }
 
     private static final Object[][] STANDARD_PRODUCTS = {

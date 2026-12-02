@@ -140,14 +140,29 @@ class AnchorImportSupportTest {
             assertEquals("6919812027434347903", closed.orderNo());
             assertEquals("6919812027434347903", closed.subOrderNo());
             assertEquals("售后关闭", closed.status());
+            assertEquals("1/1已发货", closed.shipStatus());
+            assertEquals("已发货退款", closed.afterSaleType());
             assertEquals(0, new BigDecimal("1382.25").compareTo(closed.amount()));
             assertNull(closed.arrivalTime());
+            assertEquals(LocalDateTime.of(2026, 11, 27, 9, 28, 45), closed.closeTime());
+            assertEquals(LocalDateTime.of(2026, 11, 27, 9, 28, 45), closed.finishTime());
+            assertEquals("SF5168951211160", closed.shipLogisticsNo());
+            assertEquals("买家已签收", closed.shipLogisticsStatus());
+            assertEquals("否", closed.fastRefund());
+            assertEquals("无异常", closed.returnException());
+            assertTrue(closed.operatorName().startsWith("拒绝了退款申请"));
+            assertTrue(closed.negotiateLog().contains("售后已关闭"));
             AnchorImportSupport.RefundRow agreed = rows.get(1);
             assertEquals("同意退款，退款成功", agreed.status());
             assertEquals("未发货退款", agreed.afterSaleType());
+            assertEquals("未发货", agreed.shipStatus());
             assertEquals(0, new BigDecimal("138").compareTo(agreed.amount()));
             assertEquals(LocalDateTime.of(2026, 11, 23, 12, 25, 25), agreed.applyTime());
             assertEquals(LocalDateTime.of(2026, 11, 23, 12, 25, 32), agreed.arrivalTime());
+            assertEquals(LocalDateTime.of(2026, 11, 23, 12, 25, 36), agreed.merchantRefundTime());
+            assertEquals(LocalDateTime.of(2026, 11, 23, 12, 25, 25), agreed.finishTime());
+            assertNull(agreed.closeTime());
+            assertEquals("是", agreed.fastRefund());
             assertEquals("不想要了", agreed.reason());
         }
     }

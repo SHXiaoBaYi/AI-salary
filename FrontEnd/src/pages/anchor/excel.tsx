@@ -32,11 +32,13 @@ export const AnchorExcelButton = memo(function AnchorExcelButton({
   onDone,
   needChannel = false,
   acceptImages = false,
+  label = '导入',
 }: {
   kind: Kind;
   onDone: () => void;
   needChannel?: boolean;
   acceptImages?: boolean;
+  label?: string;
 }) {
   const { message, modal } = App.useApp();
   const [open, setOpen] = useState(false);
@@ -69,38 +71,70 @@ export const AnchorExcelButton = memo(function AnchorExcelButton({
         perm='payroll:anchor:edit'
         onClick={() => setOpen(true)}
       >
-        导入
+        {label}
       </PermissionButton>
       <Modal
-        title='导入'
+        title={acceptImages ? '导入排班图' : '导入'}
         open={open}
         footer={null}
         onCancel={() => setOpen(false)}
         destroyOnHidden
       >
         <div className='flex flex-col gap-3'>
+          {acceptImages ? (
+            <div className='overflow-x-auto rounded border border-neutral-200 text-xs'>
+              <table className='w-full border-collapse text-center'>
+                <thead>
+                  <tr className='bg-sky-100'>
+                    <th className='border border-neutral-200 px-2 py-1'>时间</th>
+                    <th className='border border-neutral-200 px-2 py-1'>店铺</th>
+                    <th className='border border-neutral-200 px-2 py-1'>11月21日</th>
+                    <th className='border border-neutral-200 px-2 py-1'>11月22日</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className='border border-neutral-200 px-2 py-1'>12:00-14:00</td>
+                    <td className='border border-neutral-200 px-2 py-1'>旗舰店</td>
+                    <td className='border border-neutral-200 px-2 py-1'>马雪琴</td>
+                    <td className='border border-neutral-200 px-2 py-1'>马雪琴</td>
+                  </tr>
+                  <tr>
+                    <td className='border border-neutral-200 px-2 py-1'>16:00-18:00</td>
+                    <td className='border border-neutral-200 px-2 py-1'>小时达</td>
+                    <td className='border border-neutral-200 px-2 py-1'>刘婉婉</td>
+                    <td className='border border-neutral-200 px-2 py-1'>刘婉婉</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ) : null}
           <PermissionButton
             perm='payroll:anchor:edit'
             onClick={() => void downloadAncTemplateApi(kind, FILES[kind])}
           >
-            下载模板
+            {acceptImages ? '下载同样版式的 Excel' : '下载模板'}
           </PermissionButton>
           <p className='text-sm text-neutral-500'>
             {acceptImages
-              ? '按运营排班表导入：第一列时间，第二列店铺，后面每天一列，格子里填主播。可以传同样版式的 Excel，也可以传这张表的截图。表里写了店铺就按店铺，没写才用下面的渠道。'
+              ? '把运营那张排班图直接传上来，png、jpg 都可以。也可以传同样版式的 Excel：时间、店铺，后面每天一列，格子里是主播姓名。全天培训、试播半小时、试播两小时不会当成班次。表里写了旗舰店或小时达就按格子里的店铺。'
               : '也可以直接上传抖店原始表、售后单或这份提成表。销售明细如果表里没有店铺，用下面选的渠道。'}
           </p>
           {needChannel ? (
-            <Select
-              value={channel}
-              options={CHANNELS}
-              onChange={setChannel}
-            />
+            <label className='flex flex-col gap-1 text-sm text-neutral-600'>
+              {acceptImages ? '格子里没写店铺时，用这个渠道' : '渠道'}
+              <Select
+                value={channel}
+                options={CHANNELS}
+                onChange={setChannel}
+              />
+            </label>
           ) : null}
           <Upload
-            accept={acceptImages ? '.xlsx,.png,.jpg,.jpeg,.webp' : '.xlsx'}
+            accept={acceptImages ? 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,.xlsx' : '.xlsx'}
             maxCount={1}
             showUploadList={false}
+            customRequest={() => undefined}
             beforeUpload={async (file) => {
               setBusy(true);
               try {
@@ -117,7 +151,7 @@ export const AnchorExcelButton = memo(function AnchorExcelButton({
               type='primary'
               loading={busy}
             >
-              选择文件
+              {acceptImages ? '选择排班图或 Excel' : '选择文件'}
             </PermissionButton>
           </Upload>
         </div>

@@ -168,11 +168,19 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
         actionRef={actionRef}
         columns={columns}
         scroll={{ x: 1280 }}
-        headerTitle='直播排班'
+        headerTitle={
+          <span className='inline-flex flex-wrap items-baseline gap-2'>
+            <span>直播排班</span>
+            <span className='text-sm font-normal text-neutral-500'>
+              点「导入排班图」，上传运营那张时间、店铺、每天一列的表，截图或同样版式的 Excel 都可以。
+            </span>
+          </span>
+        }
         toolBarRender={() => [
           <AnchorExcelButton
             key='import'
             kind='schedule'
+            label='导入排班图'
             needChannel
             acceptImages
             onDone={() => actionRef.current?.reload()}

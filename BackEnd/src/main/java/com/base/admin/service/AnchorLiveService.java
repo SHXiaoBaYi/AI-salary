@@ -75,9 +75,15 @@ public class AnchorLiveService {
         pageArgs.add((pageNum - 1L) * pageSize);
         List<AncRefundVO> rows = jdbc.query("""
                 SELECT id, after_sale_no, order_no, sub_order_no, product_name, product_id, payable_amount,
-                       freight_amount, ship_status, after_sale_type, refund_goods_amount, refund_freight_amount,
-                       after_sale_status, apply_time, refund_method, after_sale_reason, agree_time,
-                       merchant_refund_time, arrival_time, finish_time, merchant_code, shop_name, refund_time, remark
+                       freight_amount, pay_discount, tax_amount, ship_status, after_sale_type, refund_goods_amount,
+                       refund_freight_amount, refund_pay_discount, refund_tax_amount, after_sale_status, apply_time,
+                       refund_method, voucher_uploaded, after_sale_reason, reason_tag, return_logistics_no,
+                       return_exception, return_ship_time, return_logistics_company, auto_deadline, agree_time,
+                       merchant_refund_time, arrival_time, close_time, return_address, return_contact, return_phone,
+                       arbitration_status, dispute_party, fast_refund, reject_sign_refund, ship_logistics_no,
+                       ship_logistics_status, exchange_logistics_no, return_logistics_status, finish_time,
+                       order_remark, buyer_remark, remark, operator_name, negotiate_log, exchange_product,
+                       merchant_code, shop_name, row_tag, refund_time
                 FROM anc_refund
                 """ + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> mapRefund(rs),
@@ -96,35 +102,40 @@ public class AnchorLiveService {
             jdbc.update("""
                     INSERT INTO anc_refund
                       (after_sale_no, order_no, sub_order_no, product_name, product_id, payable_amount, freight_amount,
-                       ship_status, after_sale_type, refund_goods_amount, refund_freight_amount, after_sale_status,
-                       apply_time, refund_method, after_sale_reason, agree_time, merchant_refund_time, arrival_time,
-                       finish_time, merchant_code, shop_name, refund_time, remark, create_by, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                    """, text(dto.getAfterSaleNo()), text(dto.getOrderNo()), dto.getSubOrderNo().trim(),
-                    text(dto.getProductName()), text(dto.getProductId()), money(dto.getPayableAmount()),
-                    money(dto.getFreightAmount()), text(dto.getShipStatus()), text(dto.getAfterSaleType()), amount,
-                    money(dto.getRefundFreightAmount()), status, stamp(dto.getApplyTime()), text(dto.getRefundMethod()),
-                    text(dto.getAfterSaleReason()), stamp(dto.getAgreeTime()), stamp(dto.getMerchantRefundTime()),
-                    arrival, stamp(dto.getFinishTime()), text(dto.getMerchantCode()), text(dto.getShopName()),
-                    arrival, text(dto.getRemark()), user);
+                       pay_discount, tax_amount, ship_status, after_sale_type, refund_goods_amount, refund_freight_amount,
+                       refund_pay_discount, refund_tax_amount, after_sale_status, apply_time, refund_method,
+                       voucher_uploaded, after_sale_reason, reason_tag, return_logistics_no, return_exception,
+                       return_ship_time, return_logistics_company, auto_deadline, agree_time, merchant_refund_time,
+                       arrival_time, close_time, return_address, return_contact, return_phone, arbitration_status,
+                       dispute_party, fast_refund, reject_sign_refund, ship_logistics_no, ship_logistics_status,
+                       exchange_logistics_no, return_logistics_status, finish_time, order_remark, buyer_remark,
+                       merchant_code, shop_name, row_tag, refund_time, remark, operator_name, negotiate_log,
+                       exchange_product, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    """, refundArgs(dto, amount, status, arrival, user));
             return;
         }
+        Object[] updateArgs = refundArgs(dto, amount, status, arrival, user);
+        Object[] withId = new Object[updateArgs.length + 1];
+        System.arraycopy(updateArgs, 0, withId, 0, updateArgs.length - 1);
+        withId[updateArgs.length - 1] = user;
+        withId[updateArgs.length] = dto.getId();
         int rows = jdbc.update("""
                 UPDATE anc_refund
                 SET after_sale_no = ?, order_no = ?, sub_order_no = ?, product_name = ?, product_id = ?,
-                    payable_amount = ?, freight_amount = ?, ship_status = ?, after_sale_type = ?,
-                    refund_goods_amount = ?, refund_freight_amount = ?, after_sale_status = ?, apply_time = ?,
-                    refund_method = ?, after_sale_reason = ?, agree_time = ?, merchant_refund_time = ?,
-                    arrival_time = ?, finish_time = ?, merchant_code = ?, shop_name = ?, refund_time = ?,
-                    remark = ?, update_by = ?
+                    payable_amount = ?, freight_amount = ?, pay_discount = ?, tax_amount = ?, ship_status = ?,
+                    after_sale_type = ?, refund_goods_amount = ?, refund_freight_amount = ?, refund_pay_discount = ?,
+                    refund_tax_amount = ?, after_sale_status = ?, apply_time = ?, refund_method = ?,
+                    voucher_uploaded = ?, after_sale_reason = ?, reason_tag = ?, return_logistics_no = ?,
+                    return_exception = ?, return_ship_time = ?, return_logistics_company = ?, auto_deadline = ?,
+                    agree_time = ?, merchant_refund_time = ?, arrival_time = ?, close_time = ?, return_address = ?,
+                    return_contact = ?, return_phone = ?, arbitration_status = ?, dispute_party = ?, fast_refund = ?,
+                    reject_sign_refund = ?, ship_logistics_no = ?, ship_logistics_status = ?, exchange_logistics_no = ?,
+                    return_logistics_status = ?, finish_time = ?, order_remark = ?, buyer_remark = ?, merchant_code = ?,
+                    shop_name = ?, row_tag = ?, refund_time = ?, remark = ?, operator_name = ?, negotiate_log = ?,
+                    exchange_product = ?, update_by = ?
                 WHERE id = ? AND is_active = 1
-                """, text(dto.getAfterSaleNo()), text(dto.getOrderNo()), dto.getSubOrderNo().trim(),
-                text(dto.getProductName()), text(dto.getProductId()), money(dto.getPayableAmount()),
-                money(dto.getFreightAmount()), text(dto.getShipStatus()), text(dto.getAfterSaleType()), amount,
-                money(dto.getRefundFreightAmount()), status, stamp(dto.getApplyTime()), text(dto.getRefundMethod()),
-                text(dto.getAfterSaleReason()), stamp(dto.getAgreeTime()), stamp(dto.getMerchantRefundTime()),
-                arrival, stamp(dto.getFinishTime()), text(dto.getMerchantCode()), text(dto.getShopName()),
-                arrival, text(dto.getRemark()), user, dto.getId());
+                """, withId);
         if (rows == 0) {
             throw new BusinessException("退款记录不存在");
         }
@@ -490,6 +501,27 @@ public class AnchorLiveService {
         return rows.get(0);
     }
 
+    private static Object[] refundArgs(AncRefundDTO dto, BigDecimal amount, String status, Timestamp arrival, String user) {
+        return new Object[]{
+                text(dto.getAfterSaleNo()), text(dto.getOrderNo()), dto.getSubOrderNo().trim(),
+                text(dto.getProductName()), text(dto.getProductId()), money(dto.getPayableAmount()),
+                money(dto.getFreightAmount()), text(dto.getPayDiscount()), money(dto.getTaxAmount()),
+                text(dto.getShipStatus()), text(dto.getAfterSaleType()), amount, money(dto.getRefundFreightAmount()),
+                text(dto.getRefundPayDiscount()), money(dto.getRefundTaxAmount()), status, stamp(dto.getApplyTime()),
+                text(dto.getRefundMethod()), text(dto.getVoucherUploaded()), text(dto.getAfterSaleReason()),
+                text(dto.getReasonTag()), text(dto.getReturnLogisticsNo()), text(dto.getReturnException()),
+                stamp(dto.getReturnShipTime()), text(dto.getReturnLogisticsCompany()), stamp(dto.getAutoDeadline()),
+                stamp(dto.getAgreeTime()), stamp(dto.getMerchantRefundTime()), arrival, stamp(dto.getCloseTime()),
+                text(dto.getReturnAddress()), text(dto.getReturnContact()), text(dto.getReturnPhone()),
+                text(dto.getArbitrationStatus()), text(dto.getDisputeParty()), text(dto.getFastRefund()),
+                text(dto.getRejectSignRefund()), text(dto.getShipLogisticsNo()), text(dto.getShipLogisticsStatus()),
+                text(dto.getExchangeLogisticsNo()), text(dto.getReturnLogisticsStatus()), stamp(dto.getFinishTime()),
+                text(dto.getOrderRemark()), text(dto.getBuyerRemark()), text(dto.getMerchantCode()),
+                text(dto.getShopName()), text(dto.getRowTag()), arrival, text(dto.getRemark()),
+                text(dto.getOperatorName()), text(dto.getNegotiateLog()), text(dto.getExchangeProduct()), user
+        };
+    }
+
     private static AncRefundVO mapRefund(java.sql.ResultSet rs) throws java.sql.SQLException {
         AncRefundVO vo = new AncRefundVO();
         vo.setId(rs.getLong("id"));
@@ -500,23 +532,52 @@ public class AnchorLiveService {
         vo.setProductId(rs.getString("product_id"));
         vo.setPayableAmount(rs.getBigDecimal("payable_amount"));
         vo.setFreightAmount(rs.getBigDecimal("freight_amount"));
+        vo.setPayDiscount(rs.getString("pay_discount"));
+        vo.setTaxAmount(rs.getBigDecimal("tax_amount"));
         vo.setShipStatus(rs.getString("ship_status"));
         vo.setAfterSaleType(rs.getString("after_sale_type"));
         vo.setRefundGoodsAmount(rs.getBigDecimal("refund_goods_amount"));
         vo.setRefundFreightAmount(rs.getBigDecimal("refund_freight_amount"));
+        vo.setRefundPayDiscount(rs.getString("refund_pay_discount"));
+        vo.setRefundTaxAmount(rs.getBigDecimal("refund_tax_amount"));
         vo.setAfterSaleStatus(rs.getString("after_sale_status"));
         vo.setAgreed(AnchorWeekCalculator.agreedRefund(vo.getAfterSaleStatus()));
         vo.setApplyTime(time(rs.getTimestamp("apply_time")));
         vo.setRefundMethod(rs.getString("refund_method"));
+        vo.setVoucherUploaded(rs.getString("voucher_uploaded"));
         vo.setAfterSaleReason(rs.getString("after_sale_reason"));
+        vo.setReasonTag(rs.getString("reason_tag"));
+        vo.setReturnLogisticsNo(rs.getString("return_logistics_no"));
+        vo.setReturnException(rs.getString("return_exception"));
+        vo.setReturnShipTime(time(rs.getTimestamp("return_ship_time")));
+        vo.setReturnLogisticsCompany(rs.getString("return_logistics_company"));
+        vo.setAutoDeadline(time(rs.getTimestamp("auto_deadline")));
         vo.setAgreeTime(time(rs.getTimestamp("agree_time")));
         vo.setMerchantRefundTime(time(rs.getTimestamp("merchant_refund_time")));
         vo.setArrivalTime(time(rs.getTimestamp("arrival_time")));
+        vo.setCloseTime(time(rs.getTimestamp("close_time")));
+        vo.setReturnAddress(rs.getString("return_address"));
+        vo.setReturnContact(rs.getString("return_contact"));
+        vo.setReturnPhone(rs.getString("return_phone"));
+        vo.setArbitrationStatus(rs.getString("arbitration_status"));
+        vo.setDisputeParty(rs.getString("dispute_party"));
+        vo.setFastRefund(rs.getString("fast_refund"));
+        vo.setRejectSignRefund(rs.getString("reject_sign_refund"));
+        vo.setShipLogisticsNo(rs.getString("ship_logistics_no"));
+        vo.setShipLogisticsStatus(rs.getString("ship_logistics_status"));
+        vo.setExchangeLogisticsNo(rs.getString("exchange_logistics_no"));
+        vo.setReturnLogisticsStatus(rs.getString("return_logistics_status"));
         vo.setFinishTime(time(rs.getTimestamp("finish_time")));
+        vo.setOrderRemark(rs.getString("order_remark"));
+        vo.setBuyerRemark(rs.getString("buyer_remark"));
+        vo.setRemark(rs.getString("remark"));
+        vo.setOperatorName(rs.getString("operator_name"));
+        vo.setNegotiateLog(rs.getString("negotiate_log"));
+        vo.setExchangeProduct(rs.getString("exchange_product"));
         vo.setMerchantCode(rs.getString("merchant_code"));
         vo.setShopName(rs.getString("shop_name"));
+        vo.setRowTag(rs.getString("row_tag"));
         vo.setRefundTime(time(rs.getTimestamp("refund_time")));
-        vo.setRemark(rs.getString("remark"));
         return vo;
     }
 
