@@ -11,11 +11,13 @@ import com.base.admin.domain.dto.AncRefundDTO;
 import com.base.admin.domain.dto.AncRefundQueryDTO;
 import com.base.admin.domain.dto.AncScheduleDTO;
 import com.base.admin.domain.dto.AncScheduleQueryDTO;
+import com.base.admin.domain.dto.AncWeekLineQueryDTO;
 import com.base.admin.domain.dto.AncWeekQueryDTO;
 import com.base.admin.domain.vo.AncFanVO;
 import com.base.admin.domain.vo.AncLiveSessionVO;
 import com.base.admin.domain.vo.AncRefundVO;
 import com.base.admin.domain.vo.AncScheduleVO;
+import com.base.admin.domain.vo.AncWeekLineVO;
 import com.base.admin.domain.vo.AncWeekResultVO;
 import com.base.admin.service.AnchorLiveService;
 import com.base.admin.service.AnchorWeekService;
@@ -143,5 +145,20 @@ public class AnchorWeekController {
     @Log(title = "主播周核算", businessType = 1)
     public Result<AncWeekResultVO> settle(@RequestBody(required = false) AncWeekQueryDTO query) {
         return Result.ok(anchorWeekService.settle(query == null ? new AncWeekQueryDTO() : query));
+    }
+
+    @Operation(summary = "查看已核算的销售明细提成")
+    @PostMapping("/weeks/lines")
+    @RequiresPermission("payroll:anchor:list")
+    public Result<PageResult<AncWeekLineVO>> lines(@RequestBody(required = false) AncWeekLineQueryDTO query) {
+        return Result.ok(anchorWeekService.lines(query == null ? new AncWeekLineQueryDTO() : query));
+    }
+
+    @Operation(summary = "发放一周提成，发放后这一周的业务数据不能再改")
+    @PostMapping("/weeks/pay")
+    @RequiresPermission("payroll:anchor:edit")
+    @Log(title = "主播周提成发放", businessType = 2)
+    public Result<AncWeekResultVO> pay(@RequestBody(required = false) AncWeekQueryDTO query) {
+        return Result.ok(anchorWeekService.pay(query == null ? new AncWeekQueryDTO() : query));
     }
 }

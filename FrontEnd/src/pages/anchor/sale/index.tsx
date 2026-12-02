@@ -9,9 +9,11 @@ import tools from '@/utils/tools';
 import {
   deleteAncSaleApi,
   getAncAnchorOptionsApi,
+  pageAncProductsApi,
   pageAncSalesApi,
   saveAncSaleApi,
   type AncAnchor,
+  type AncProductRate,
   type AncSaleLine,
 } from '@/api/payroll';
 import { AnchorExcelButton } from '@/pages/anchor/excel';
@@ -27,6 +29,16 @@ const TRAFFIC = [
   { label: '商品卡', value: '商品卡' },
 ];
 
+const CATEGORIES = [
+  { label: '精品系列', value: 'premium' },
+  { label: '冷鲜系列', value: 'cold' },
+  { label: '组合系列', value: 'combo' },
+  { label: '熟食系列', value: 'cooked' },
+  { label: '果蔬系列', value: 'produce' },
+  { label: '其他', value: 'other' },
+  { label: '试播', value: 'trial' },
+];
+
 function money(value?: number | null) {
   if (value == null) return '';
   return Number(value).toFixed(2);
@@ -36,6 +48,7 @@ const AnchorSalePage = memo(function AnchorSalePage() {
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
   const [anchors, setAnchors] = useState<AncAnchor[]>([]);
+  const [rates, setRates] = useState<AncProductRate[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AncSaleLine | null>(null);
   const [saving, setSaving] = useState(false);
@@ -48,6 +61,9 @@ const AnchorSalePage = memo(function AnchorSalePage() {
 
   useEffect(() => {
     void loadAnchors().catch(() => undefined);
+    void pageAncProductsApi({ pageNum: 1, pageSize: 200, status: 0 })
+      .then((res) => setRates(res?.rows ?? []))
+      .catch(() => undefined);
   }, []);
 
   const openForm = (row?: AncSaleLine) => {
@@ -58,6 +74,8 @@ const AnchorSalePage = memo(function AnchorSalePage() {
       payTime: row?.payTime ? dayjs(row.payTime) : undefined,
       productName: row?.productName || '',
       spec: row?.spec || '',
+      standardName: row?.standardName || undefined,
+      category: row?.category || undefined,
       qty: row?.qty ?? 1,
       unitPrice: row?.unitPrice ?? 0,
       payable: row?.payable ?? 0,
@@ -87,6 +105,8 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         payTime: values.payTime ? dayjs(values.payTime).format('YYYY-MM-DD HH:mm:ss') : null,
         productName: values.productName,
         spec: values.spec,
+        standardName: values.standardName || '',
+        category: values.category || '',
         qty: values.qty,
         unitPrice: values.unitPrice,
         payable: values.payable,
@@ -116,24 +136,27 @@ const AnchorSalePage = memo(function AnchorSalePage() {
       valueType: 'option',
       width: 140,
       search: false,
-      render: (_, row) => (
-        <ActionButtons
-          items={[
-            { key: 'edit', label: '编辑', perm: 'payroll:anchor:edit', onClick: () => openForm(row) },
-            {
-              key: 'delete',
-              label: '删除',
-              perm: 'payroll:anchor:edit',
-              confirmTitle: '删除这条销售明细？',
-              onClick: async () => {
-                await deleteAncSaleApi(row.id);
-                message.success('已删除');
-                actionRef.current?.reload();
+      render: (_, row) =>
+        row.commissionLocked ? (
+          <Tag>已发放</Tag>
+        ) : (
+          <ActionButtons
+            items={[
+              { key: 'edit', label: '编辑', perm: 'payroll:anchor:edit', onClick: () => openForm(row) },
+              {
+                key: 'delete',
+                label: '删除',
+                perm: 'payroll:anchor:edit',
+                confirmTitle: '删除这条销售明细？',
+                onClick: async () => {
+                  await deleteAncSaleApi(row.id);
+                  message.success('已删除');
+                  actionRef.current?.reload();
+                },
               },
-            },
-          ]}
-        />
-      ),
+            ]}
+          />
+        ),
     },
     { title: '子订单编号', dataIndex: 'subOrderNo', width: 180, ellipsis: true },
     {
@@ -150,6 +173,15 @@ const AnchorSalePage = memo(function AnchorSalePage() {
     },
     { title: '支付时间', dataIndex: 'payTime', width: 170, search: false },
     { title: '选购商品', dataIndex: 'productName', ellipsis: true },
+    { title: '标准品名', dataIndex: 'standardName', width: 140, ellipsis: true },
+    {
+      title: '商品分类',
+      dataIndex: 'category',
+      width: 110,
+      valueType: 'select',
+      fieldProps: { options: CATEGORIES, allowClear: true },
+      render: (_, row) => row.categoryLabel || '',
+    },
     { title: '规格', dataIndex: 'spec', width: 120, search: false, ellipsis: true },
     { title: '数量', dataIndex: 'qty', width: 80, search: false },
     {
@@ -210,7 +242,7 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         rowKey='id'
         actionRef={actionRef}
         columns={columns}
-        scroll={{ x: 1680 }}
+        scroll={{ x: 1960 }}
         headerTitle='销售明细'
         toolBarRender={() => [
           <AnchorExcelButton
@@ -243,7 +275,8 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         destroyOnHidden
       >
         <p className='mb-3 text-sm text-neutral-500'>
-          按抖店商品维度一行一个子订单。达人ID能对上主播档案时自动归属；净销售额 = 应付 − 运费 − 退商品金额。
+          按抖店商品维度一行一个子订单。标准品名和商品分类按映射带出，改过以后周核算以这里保存的值为准，不再按选购商品重算。净销售额
+          = 应付 − 运费 − 退商品金额。
         </p>
         <Form
           form={form}
@@ -286,6 +319,37 @@ const AnchorSalePage = memo(function AnchorSalePage() {
               rules={[{ required: true, message: '请填写选购商品' }]}
             >
               <Input maxLength={200} />
+            </Form.Item>
+            <Form.Item
+              name='standardName'
+              label='标准品名'
+            >
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp='label'
+                options={[
+                  ...rates.map((item) => ({ label: item.productName, value: item.productName })),
+                  ...(editing?.standardName && !rates.some((item) => item.productName === editing.standardName)
+                    ? [{ label: editing.standardName, value: editing.standardName }]
+                    : []),
+                ]}
+                onChange={(value) => {
+                  const rate = rates.find((item) => item.productName === value);
+                  if (rate) {
+                    form.setFieldValue('category', rate.category);
+                  }
+                }}
+              />
+            </Form.Item>
+            <Form.Item
+              name='category'
+              label='商品分类'
+            >
+              <Select
+                allowClear
+                options={CATEGORIES}
+              />
             </Form.Item>
             <Form.Item
               name='spec'

@@ -47,6 +47,16 @@ public class AncWeekResultVO {
         @Schema(description = "周界说明")
         private String weekLabel;
 
+        @Schema(description = "0未核算 1已核算 2已发放")
+        private Integer payStatus;
+
+        @Schema(description = "发放人")
+        private String paidBy;
+
+        @Schema(description = "发放时间")
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+        private LocalDateTime paidAt;
+
         @Schema(description = "未归属订单数")
         private Integer unmatchedCount;
 

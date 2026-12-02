@@ -181,4 +181,7 @@ public class AncRefundVO {
 
     @Schema(description = "标签")
     private String rowTag;
+
+    @Schema(description = "提成已发放，页面不能再改")
+    private Boolean commissionLocked;
 }

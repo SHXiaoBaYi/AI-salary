@@ -30,6 +30,15 @@ public class AncSaleLineVO {
     @Schema(description = "商品规格")
     private String spec;
 
+    @Schema(description = "映射后的标准品名")
+    private String standardName;
+
+    @Schema(description = "商品分类编码")
+    private String category;
+
+    @Schema(description = "商品分类")
+    private String categoryLabel;
+
     @Schema(description = "数量")
     private BigDecimal qty;
 
@@ -80,4 +89,7 @@ public class AncSaleLineVO {
 
     @Schema(description = "备注")
     private String remark;
+
+    @Schema(description = "提成已发放，页面不能再改")
+    private Boolean commissionLocked;
 }

@@ -18,23 +18,26 @@ const AnchorLivePage = memo(function AnchorLivePage() {
       valueType: 'option',
       width: 90,
       search: false,
-      render: (_, row) => (
-        <ActionButtons
-          items={[
-            {
-              key: 'delete',
-              label: '删除',
-              perm: 'payroll:anchor:edit',
-              confirmTitle: '删除这场直播详情？排班上的新增粉丝会重算。',
-              onClick: async () => {
-                await deleteAncLiveApi(row.id);
-                message.success('已删除');
-                actionRef.current?.reload();
+      render: (_, row) =>
+        row.commissionLocked ? (
+          <Tag>已发放</Tag>
+        ) : (
+          <ActionButtons
+            items={[
+              {
+                key: 'delete',
+                label: '删除',
+                perm: 'payroll:anchor:edit',
+                confirmTitle: '删除这场直播详情？排班上的新增粉丝会重算。',
+                onClick: async () => {
+                  await deleteAncLiveApi(row.id);
+                  message.success('已删除');
+                  actionRef.current?.reload();
+                },
               },
-            },
-          ]}
-        />
-      ),
+            ]}
+          />
+        ),
     },
     {
       title: '主播',

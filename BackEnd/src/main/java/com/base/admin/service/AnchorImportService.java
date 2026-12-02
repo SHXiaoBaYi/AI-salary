@@ -47,6 +47,7 @@ public class AnchorImportService {
             """;
 
     private final JdbcTemplate jdbc;
+    private final AnchorPeriodLock periodLock;
     private final AnchorCommissionService anchorCommissionService;
     private final AiChatService aiChatService;
     private final ObjectMapper objectMapper;
@@ -126,6 +127,8 @@ public class AnchorImportService {
         List<SaleRow> rows = AnchorImportSupport.readSales(wb, channel, errors);
         errors.forEach(result::error);
         Map<String, Long> anchors = new HashMap<>();
+        List<AnchorCommissionCalculator.ProductRule> standards = AnchorCatalog.rules(jdbc);
+        List<AnchorProductMaps.MapRule> maps = AnchorCatalog.maps(jdbc);
         for (SaleRow row : rows) {
             if (row.channelCode() == null || row.channelCode().isBlank()) {
                 result.error("子订单 " + row.subOrderNo() + " 没有渠道");
@@ -141,33 +144,57 @@ public class AnchorImportService {
             BigDecimal freight = scale(row.freight(), 2);
             BigDecimal net = AnchorCommissionCalculator.netGmv(payable, freight, BigDecimal.ZERO);
             Timestamp pay = row.payTime() == null ? null : Timestamp.valueOf(row.payTime());
+            String product = trim(row.productName(), 200);
+            String spec = trim(row.spec(), 200);
+            String remark = trim(AnchorImportSupport.merchantNote(row.merchantRemark()), 200);
+            AnchorProductMaps.Hit hit = AnchorProductMaps.resolve(product, spec, remark, maps, standards);
+            String standardName = hit.rule() == null || hit.rule().keyword() == null ? "" : trim(hit.rule().keyword(), 200);
+            String category = hit.rule() == null || hit.rule().category() == null ? "" : trim(hit.rule().category(), 16);
             Long id = oneLong("SELECT id FROM anc_sale_line WHERE is_active = 1 AND sub_order_no = ? LIMIT 1", row.subOrderNo());
+            if (refused(result, "子订单 " + row.subOrderNo() + " ",
+                    () -> periodLock.assertSaleWritable(id, row.payTime(), row.channelCode()))) {
+                continue;
+            }
             if (id == null) {
                 jdbc.update("""
                         INSERT INTO anc_sale_line
-                          (parent_order_no, sub_order_no, pay_time, product_name, spec, qty, unit_price, payable, freight,
-                           refund_amount, net_amount, order_status, talent_id, talent_name, after_sale_status, traffic_type,
-                           anchor_id, channel_code, shop_name, remark, create_by, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                        """, text(row.parentOrderNo(), row.subOrderNo()), row.subOrderNo(), pay, trim(row.productName(), 200),
-                        trim(row.spec(), 200), qty, price, payable, freight, net, trim(row.orderStatus(), 32),
+                          (parent_order_no, sub_order_no, pay_time, product_name, spec, standard_name, category, map_locked,
+                           qty, unit_price, payable, freight, refund_amount, net_amount, order_status, talent_id, talent_name,
+                           after_sale_status, traffic_type, anchor_id, channel_code, shop_name, remark, create_by, is_active)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                        """, text(row.parentOrderNo(), row.subOrderNo()), row.subOrderNo(), pay, product, spec,
+                        standardName, category, qty, price, payable, freight, net, trim(row.orderStatus(), 32),
                         trim(row.talentId(), 32), trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64),
-                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80),
-                        trim(AnchorImportSupport.merchantNote(row.merchantRemark()), 200), user());
+                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80), remark, user());
                 result.setInserted(result.getInserted() + 1);
             } else {
-                jdbc.update("""
-                        UPDATE anc_sale_line
-                        SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?, qty = ?, unit_price = ?,
-                            payable = ?, freight = ?, net_amount = ?, order_status = ?, talent_id = ?, talent_name = ?,
-                            after_sale_status = ?, traffic_type = ?, anchor_id = ?, channel_code = ?, shop_name = ?,
-                            remark = ?, update_by = ?
-                        WHERE id = ? AND is_active = 1
-                        """, text(row.parentOrderNo(), row.subOrderNo()), pay, trim(row.productName(), 200),
-                        trim(row.spec(), 200), qty, price, payable, freight, net, trim(row.orderStatus(), 32),
-                        trim(row.talentId(), 32), trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64),
-                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80),
-                        trim(AnchorImportSupport.merchantNote(row.merchantRemark()), 200), user(), id);
+                Integer locked = jdbc.queryForObject(
+                        "SELECT map_locked FROM anc_sale_line WHERE id = ?", Integer.class, id);
+                if (locked != null && locked == 1) {
+                    jdbc.update("""
+                            UPDATE anc_sale_line
+                            SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?, qty = ?, unit_price = ?,
+                                payable = ?, freight = ?, net_amount = ?, order_status = ?, talent_id = ?, talent_name = ?,
+                                after_sale_status = ?, traffic_type = ?, anchor_id = ?, channel_code = ?, shop_name = ?,
+                                remark = ?, update_by = ?
+                            WHERE id = ? AND is_active = 1
+                            """, text(row.parentOrderNo(), row.subOrderNo()), pay, product, spec, qty, price, payable, freight,
+                            net, trim(row.orderStatus(), 32), trim(row.talentId(), 32), trim(row.talentName(), 80),
+                            trim(row.afterSaleStatus(), 64), trim(row.trafficType(), 32), anchorId, row.channelCode(),
+                            trim(row.shopName(), 80), remark, user(), id);
+                } else {
+                    jdbc.update("""
+                            UPDATE anc_sale_line
+                            SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?, standard_name = ?, category = ?,
+                                qty = ?, unit_price = ?, payable = ?, freight = ?, net_amount = ?, order_status = ?,
+                                talent_id = ?, talent_name = ?, after_sale_status = ?, traffic_type = ?, anchor_id = ?,
+                                channel_code = ?, shop_name = ?, remark = ?, update_by = ?
+                            WHERE id = ? AND is_active = 1 AND map_locked = 0
+                            """, text(row.parentOrderNo(), row.subOrderNo()), pay, product, spec, standardName, category,
+                            qty, price, payable, freight, net, trim(row.orderStatus(), 32), trim(row.talentId(), 32),
+                            trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64), trim(row.trafficType(), 32),
+                            anchorId, row.channelCode(), trim(row.shopName(), 80), remark, user(), id);
+                }
                 result.setUpdated(result.getUpdated() + 1);
             }
         }
@@ -185,6 +212,10 @@ public class AnchorImportService {
                     : oneLong("""
                     SELECT id FROM anc_refund WHERE is_active = 1 AND after_sale_no = ? AND sub_order_no = ? LIMIT 1
                     """, row.afterSaleNo(), row.subOrderNo());
+            if (refused(result, "售后单 " + row.afterSaleNo() + " ",
+                    () -> periodLock.assertRefundWritable(id, row.subOrderNo()))) {
+                continue;
+            }
             BigDecimal amount = scale(row.amount(), 2);
             BigDecimal payable = scale(row.payable(), 2);
             BigDecimal freight = scale(row.freight(), 2);
@@ -253,6 +284,10 @@ public class AnchorImportService {
                     SELECT id FROM anc_live_session
                     WHERE is_active = 1 AND douyin_no = ? AND live_start = ? LIMIT 1
                     """, row.douyinNo(), start);
+            if (refused(result, row.douyinNo() + " " + row.start() + " ",
+                    () -> periodLock.assertLiveWritable(id, row.start(), ""))) {
+                continue;
+            }
             if (id == null) {
                 jdbc.update("""
                         INSERT INTO anc_live_session
@@ -296,6 +331,10 @@ public class AnchorImportService {
             Long id = oneLong("""
                     SELECT id FROM anc_fan WHERE is_active = 1 AND douyin_no = ? AND live_start = ? LIMIT 1
                     """, row.douyinNo(), start);
+            if (refused(result, row.douyinNo() + " ",
+                    () -> periodLock.assertFanWritable(id, row.liveStart()))) {
+                continue;
+            }
             if (id == null) {
                 jdbc.update("""
                         INSERT INTO anc_fan (douyin_no, nickname, live_start, remark, create_by, is_active)
@@ -356,6 +395,10 @@ public class AnchorImportService {
                     SELECT id FROM anc_schedule
                     WHERE is_active = 1 AND anchor_id = ? AND channel_code = ? AND live_start = ? LIMIT 1
                     """, anchorId, row.channelCode(), start);
+            if (refused(result, row.anchorName() + " " + row.start() + " ",
+                    () -> periodLock.assertScheduleWritable(id, row.start(), row.end(), row.channelCode()))) {
+                continue;
+            }
             if (id == null) {
                 jdbc.update("""
                         INSERT INTO anc_schedule
@@ -503,6 +546,16 @@ public class AnchorImportService {
         }
         result.note("排班来自截图，请核对主播、店铺和时间");
         return result;
+    }
+
+    private static boolean refused(AncImportResultVO result, String label, Runnable check) {
+        try {
+            check.run();
+            return false;
+        } catch (BusinessException ex) {
+            result.error(label + ex.getMessage());
+            return true;
+        }
     }
 
     private static boolean isImage(String name) {

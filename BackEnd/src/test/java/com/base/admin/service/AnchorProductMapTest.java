@@ -97,6 +97,29 @@ class AnchorProductMapTest {
         assertEquals(new BigDecimal("1.50"), bundle.productCommission());
     }
 
+    @Test
+    void maintainedNameAndCategoryWinOverTheTitle() {
+        var kept = AnchorCommissionCalculator.calcLine(
+                "【新品尝鲜直播专属福利】红烧牛腩快手菜【肉500克，配菜260克】",
+                "默认", BigDecimal.ONE, null, null, null, false, "", STANDARDS, MAPS,
+                true, "南疆羊肉", "cold");
+        assertEquals("南疆羊肉", kept.keyword());
+        assertEquals("cold", kept.category());
+        assertEquals(new BigDecimal("1.00"), kept.productCommission());
+
+        var cooked = AnchorCommissionCalculator.calcLine(
+                "【新品尝鲜直播专属福利】红烧牛腩快手菜【肉500克，配菜260克】",
+                "默认", BigDecimal.ONE, null, null, null, false, "", STANDARDS, MAPS,
+                true, "北疆羊肉", "cooked");
+        assertEquals("cooked", cooked.category());
+        assertEquals(new BigDecimal("0.00"), cooked.productCommission());
+
+        var named = AnchorCommissionCalculator.calcLine(
+                "随便写的标题", "", BigDecimal.ONE, null, null, null, false, "", STANDARDS, MAPS,
+                true, "羊鲜鲜+胡杨鸽", "");
+        assertEquals(new BigDecimal("1.50"), named.productCommission());
+    }
+
     private static String expectCategory(String lineCat) {
         return switch (lineCat) {
             case "组合系列" -> "combo";

@@ -1,7 +1,10 @@
 package com.base.admin.service;
 
+import com.base.admin.common.PageResult;
+import com.base.admin.domain.dto.AncWeekLineQueryDTO;
 import com.base.admin.domain.dto.AncWeekQueryDTO;
 import com.base.admin.domain.vo.AncChannelRuleVO;
+import com.base.admin.domain.vo.AncWeekLineVO;
 import com.base.admin.domain.vo.AncWeekResultVO;
 import com.base.admin.domain.vo.AncWeekResultVO.AncWeekBillVO;
 import com.base.admin.domain.vo.AncWeekResultVO.AncWeekChannelVO;
@@ -43,6 +46,7 @@ public class AnchorWeekService {
 
     private final JdbcTemplate jdbc;
     private final AnchorCommissionService anchorCommissionService;
+    private final AnchorPeriodLock periodLock;
 
     public AncWeekResultVO list(AncWeekQueryDTO query) {
         LocalDate day = query.getWeekDate() == null ? LocalDate.now() : query.getWeekDate();
@@ -53,6 +57,7 @@ public class AnchorWeekService {
             LocalDate start = AnchorCommissionCalculator.periodStart(day, channel.getWeekStart());
             AncWeekChannelVO vo = shell(channel, start);
             vo.setBills(loadBills(start, channel.getChannelCode()));
+            attachClose(vo, start, channel.getChannelCode());
             vo.setUnmatchedCount(0);
             vo.setUnmatched(List.of());
             channels.add(vo);
@@ -66,6 +71,22 @@ public class AnchorWeekService {
     @Transactional
     public AncWeekResultVO settle(AncWeekQueryDTO query) {
         LocalDate day = query.getWeekDate() == null ? LocalDate.now() : query.getWeekDate();
+        List<AncChannelRuleVO> chosen = selected(query.getChannelCode());
+        boolean named = StringUtils.hasText(query.getChannelCode());
+        List<AncChannelRuleVO> open = new ArrayList<>();
+        for (AncChannelRuleVO channel : chosen) {
+            LocalDate start = AnchorCommissionCalculator.periodStart(day, channel.getWeekStart());
+            if (periodLock.paid(start, channel.getChannelCode())) {
+                if (named) {
+                    throw new BusinessException(channel.getChannelName() + "这一周提成已发放，不能重新核算");
+                }
+                continue;
+            }
+            open.add(channel);
+        }
+        if (open.isEmpty()) {
+            throw new BusinessException("这一周提成已发放，不能重新核算");
+        }
         List<ProductRule> rules = loadRules();
         List<MapRule> maps = loadMaps();
         Map<Long, String> anchorNames = loadAnchorNames();
@@ -73,7 +94,7 @@ public class AnchorWeekService {
         result.setWeekDate(day);
         UnmatchedBag unmatched = new UnmatchedBag();
         List<AncWeekChannelVO> channels = new ArrayList<>();
-        for (AncChannelRuleVO channel : selected(query.getChannelCode())) {
+        for (AncChannelRuleVO channel : open) {
             channels.add(settleChannel(channel, day, rules, maps, anchorNames, unmatched));
         }
         result.setUnmatchedCount(unmatched.count);
@@ -97,6 +118,7 @@ public class AnchorWeekService {
         boolean tiersApply = tiersApply(channel, start, end);
 
         Map<Long, MutableBill> bills = new LinkedHashMap<>();
+        List<LineSnap> snaps = new ArrayList<>();
         for (SaleRow sale : sales) {
             Attribution attribution = AnchorWeekCalculator.attribute(sale.payTime, sale.channelCode, sessions);
             if (attribution.anchorId() <= 0) {
@@ -125,12 +147,19 @@ public class AnchorWeekService {
                 agreed = false;
                 refundAmount = BigDecimal.ZERO;
             }
+            boolean maintained = sale.mapLocked
+                    || StringUtils.hasText(sale.standardName)
+                    || StringUtils.hasText(sale.category);
             LineResult line = AnchorCommissionCalculator.calcLine(sale.productName, sale.spec, sale.qty,
-                    sale.payable, sale.freight, refundAmount, agreed, sale.remark, rules, maps);
+                    sale.payable, sale.freight, refundAmount, agreed, sale.remark, rules, maps,
+                    maintained, sale.standardName, sale.category);
             MutableBill bill = bills.computeIfAbsent(attribution.anchorId(), id -> new MutableBill());
             bill.orders++;
             bill.product = bill.product.add(line.productCommission());
             bill.net = bill.net.add(line.netGmv() == null ? BigDecimal.ZERO : line.netGmv());
+            snaps.add(new LineSnap(sale.subOrderNo, sale.payTime, attribution.anchorId(), sale.productName, sale.spec,
+                    line.keyword(), line.category(), sale.qty, sale.payable, sale.freight, refundAmount,
+                    line.netGmv(), line.productCommission()));
         }
 
         List<Session> fanSessions = sessions.stream()
@@ -174,12 +203,176 @@ public class AnchorWeekService {
             saved.add(toVo(anchorId, anchorNames.getOrDefault(anchorId, ""), bill, fan, extra, fanPay, total, remark));
         }
         deactivateMissing(start, channel.getChannelCode(), kept, user);
+        replaceLines(start, channel.getChannelCode(), snaps);
+        markCalculated(start, end, channel.getChannelCode(), user);
         saved.sort(Comparator.comparing(AncWeekBillVO::getAnchorName, Comparator.nullsLast(String::compareTo)));
         AncWeekChannelVO vo = shell(channel, start);
+        vo.setPayStatus(1);
         vo.setUnmatchedCount(0);
         vo.setUnmatched(List.of());
         vo.setBills(saved);
         return vo;
+    }
+
+    @Transactional
+    public AncWeekResultVO pay(AncWeekQueryDTO query) {
+        if (!StringUtils.hasText(query.getChannelCode())) {
+            throw new BusinessException("请选择要发放的渠道");
+        }
+        LocalDate day = query.getWeekDate() == null ? LocalDate.now() : query.getWeekDate();
+        AncChannelRuleVO channel = selected(query.getChannelCode()).get(0);
+        LocalDate start = AnchorCommissionCalculator.periodStart(day, channel.getWeekStart());
+        LocalDate end = start.plusDays(6);
+        if (periodLock.paid(start, channel.getChannelCode())) {
+            throw new BusinessException(channel.getChannelName() + "这一周提成已经发放");
+        }
+        Integer bills = jdbc.queryForObject("""
+                SELECT COUNT(1) FROM anc_week_bill
+                WHERE is_active = 1 AND week_start = ? AND channel_code = ?
+                """, Integer.class, java.sql.Date.valueOf(start), channel.getChannelCode());
+        if (bills == null || bills == 0) {
+            throw new BusinessException("这一周还没有核算结果");
+        }
+        String user = currentUser();
+        int updated = jdbc.update("""
+                UPDATE anc_week_close
+                SET pay_status = 1, paid_by = ?, paid_time = NOW(), week_end = ?, update_by = ?, is_active = 1
+                WHERE week_start = ? AND channel_code = ? AND pay_status = 0
+                """, user, java.sql.Date.valueOf(end), user, java.sql.Date.valueOf(start), channel.getChannelCode());
+        if (updated == 0) {
+            jdbc.update("""
+                    INSERT INTO anc_week_close
+                      (week_start, week_end, channel_code, pay_status, paid_by, paid_time, create_by, is_active)
+                    VALUES (?, ?, ?, 1, ?, NOW(), ?, 1)
+                    """, java.sql.Date.valueOf(start), java.sql.Date.valueOf(end), channel.getChannelCode(), user, user);
+        }
+        return list(query);
+    }
+
+    public PageResult<AncWeekLineVO> lines(AncWeekLineQueryDTO query) {
+        int pageNum = query.getPageNum() == null || query.getPageNum() < 1 ? 1 : query.getPageNum();
+        int pageSize = query.getPageSize() == null || query.getPageSize() < 1 ? 10 : Math.min(query.getPageSize(), 200);
+        LocalDate day = query.getWeekDate() == null ? LocalDate.now() : query.getWeekDate();
+        StringBuilder where = new StringBuilder(" WHERE (1 = 0");
+        List<Object> args = new ArrayList<>();
+        for (AncChannelRuleVO channel : selected(query.getChannelCode())) {
+            LocalDate start = AnchorCommissionCalculator.periodStart(day, channel.getWeekStart());
+            where.append(" OR (l.week_start = ? AND l.channel_code = ?)");
+            args.add(java.sql.Date.valueOf(start));
+            args.add(channel.getChannelCode());
+        }
+        where.append(")");
+        if (query.getAnchorId() != null) {
+            where.append(" AND l.anchor_id = ?");
+            args.add(query.getAnchorId());
+        }
+        String from = """
+                FROM anc_week_line l
+                LEFT JOIN anc_anchor a ON a.id = l.anchor_id
+                """;
+        Long total = jdbc.queryForObject("SELECT COUNT(1) " + from + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(pageSize);
+        pageArgs.add((pageNum - 1L) * pageSize);
+        List<AncWeekLineVO> rows = jdbc.query("""
+                SELECT l.channel_code, l.anchor_id, a.anchor_name, l.sub_order_no, l.pay_time, l.product_name, l.spec,
+                       l.standard_name, l.category, l.qty, l.net_amount, l.product_commission
+                """ + from + where + " ORDER BY l.pay_time DESC, l.id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> {
+                    AncWeekLineVO vo = new AncWeekLineVO();
+                    vo.setChannelCode(rs.getString("channel_code"));
+                    vo.setChannelLabel(channelLabel(vo.getChannelCode()));
+                    vo.setAnchorId(rs.getLong("anchor_id"));
+                    vo.setAnchorName(rs.getString("anchor_name"));
+                    vo.setSubOrderNo(rs.getString("sub_order_no"));
+                    Timestamp payTime = rs.getTimestamp("pay_time");
+                    vo.setPayTime(payTime == null ? null : payTime.toLocalDateTime());
+                    vo.setProductName(rs.getString("product_name"));
+                    vo.setSpec(rs.getString("spec"));
+                    vo.setStandardName(rs.getString("standard_name"));
+                    vo.setCategoryLabel(AnchorCommissionCalculator.categoryLabel(rs.getString("category")));
+                    vo.setQty(rs.getBigDecimal("qty"));
+                    vo.setNetAmount(rs.getBigDecimal("net_amount"));
+                    vo.setProductCommission(rs.getBigDecimal("product_commission"));
+                    return vo;
+                }, pageArgs.toArray());
+        return new PageResult<>(total == null ? 0 : total, rows);
+    }
+
+    private void replaceLines(LocalDate start, String channel, List<LineSnap> snaps) {
+        jdbc.update("DELETE FROM anc_week_line WHERE week_start = ? AND channel_code = ?",
+                java.sql.Date.valueOf(start), channel);
+        if (snaps.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("""
+                INSERT INTO anc_week_line
+                  (week_start, channel_code, anchor_id, sub_order_no, pay_time, product_name, spec, standard_name,
+                   category, qty, payable, freight, refund_amount, net_amount, product_commission)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, snaps, snaps.size(), (ps, snap) -> {
+            ps.setDate(1, java.sql.Date.valueOf(start));
+            ps.setString(2, channel);
+            ps.setLong(3, snap.anchorId());
+            ps.setString(4, snap.subOrderNo() == null ? "" : snap.subOrderNo());
+            if (snap.payTime() == null) {
+                ps.setTimestamp(5, null);
+            } else {
+                ps.setTimestamp(5, Timestamp.valueOf(snap.payTime()));
+            }
+            ps.setString(6, text(snap.productName(), 200));
+            ps.setString(7, text(snap.spec(), 200));
+            ps.setString(8, text(snap.standardName(), 200));
+            ps.setString(9, text(snap.category(), 16));
+            ps.setBigDecimal(10, snap.qty() == null ? BigDecimal.ZERO : snap.qty());
+            ps.setBigDecimal(11, snap.payable() == null ? BigDecimal.ZERO : snap.payable());
+            ps.setBigDecimal(12, snap.freight() == null ? BigDecimal.ZERO : snap.freight());
+            ps.setBigDecimal(13, snap.refund() == null ? BigDecimal.ZERO : snap.refund());
+            ps.setBigDecimal(14, snap.net() == null ? BigDecimal.ZERO : snap.net());
+            ps.setBigDecimal(15, snap.commission() == null ? BigDecimal.ZERO : snap.commission());
+        });
+    }
+
+    private void markCalculated(LocalDate start, LocalDate end, String channel, String user) {
+        jdbc.update("""
+                INSERT INTO anc_week_close
+                  (week_start, week_end, channel_code, pay_status, paid_by, create_by, is_active)
+                VALUES (?, ?, ?, 0, '', ?, 1)
+                ON DUPLICATE KEY UPDATE week_end = VALUES(week_end), pay_status = 0, paid_by = '', paid_time = NULL,
+                    update_by = VALUES(create_by), is_active = 1
+                """, java.sql.Date.valueOf(start), java.sql.Date.valueOf(end), channel, user);
+    }
+
+    private void attachClose(AncWeekChannelVO vo, LocalDate start, String channel) {
+        List<CloseRow> rows = jdbc.query("""
+                SELECT pay_status, paid_by, paid_time FROM anc_week_close
+                WHERE is_active = 1 AND week_start = ? AND channel_code = ?
+                """, (rs, row) -> new CloseRow(rs.getInt("pay_status"), rs.getString("paid_by"),
+                rs.getTimestamp("paid_time")), java.sql.Date.valueOf(start), channel);
+        boolean hasBills = vo.getBills() != null && !vo.getBills().isEmpty();
+        if (!rows.isEmpty() && rows.get(0).status() == 1) {
+            vo.setPayStatus(2);
+            vo.setPaidBy(rows.get(0).paidBy());
+            Timestamp paidAt = rows.get(0).paidAt();
+            vo.setPaidAt(paidAt == null ? null : paidAt.toLocalDateTime());
+            return;
+        }
+        vo.setPayStatus(!rows.isEmpty() || hasBills ? 1 : 0);
+    }
+
+    private static String channelLabel(String code) {
+        if ("hour".equals(code)) {
+            return "抖音小时达";
+        }
+        if ("flagship".equals(code)) {
+            return "抖音旗舰店";
+        }
+        return code == null ? "" : code;
+    }
+
+    private static String text(String value, int max) {
+        String text = value == null ? "" : value.trim();
+        return text.length() <= max ? text : text.substring(0, max);
     }
 
     private void upsert(LocalDate start, LocalDate end, String channel, Long anchorId, MutableBill bill, FanAcc fan,
@@ -266,8 +459,8 @@ public class AnchorWeekService {
 
     private List<SaleRow> loadSales(LocalDateTime from, LocalDateTime to) {
         return jdbc.query("""
-                SELECT sub_order_no, pay_time, product_name, spec, qty, payable, freight, refund_amount,
-                       after_sale_status, talent_id, channel_code, remark
+                SELECT sub_order_no, pay_time, product_name, spec, standard_name, category, map_locked,
+                       qty, payable, freight, refund_amount, after_sale_status, talent_id, channel_code, remark
                 FROM anc_sale_line
                 WHERE is_active = 1 AND traffic_type = ? AND pay_time >= ? AND pay_time < ?
                 """, (rs, row) -> new SaleRow(
@@ -275,6 +468,9 @@ public class AnchorWeekService {
                 rs.getTimestamp("pay_time").toLocalDateTime(),
                 rs.getString("product_name"),
                 rs.getString("spec"),
+                rs.getString("standard_name"),
+                rs.getString("category"),
+                rs.getInt("map_locked") == 1,
                 rs.getBigDecimal("qty"),
                 rs.getBigDecimal("payable"),
                 rs.getBigDecimal("freight"),
@@ -382,24 +578,11 @@ public class AnchorWeekService {
     }
 
     private List<ProductRule> loadRules() {
-        return jdbc.query("""
-                SELECT product_name, category, amount, unit, accrue, gram_weight
-                FROM anc_product_rate
-                WHERE is_active = 1 AND status = 0
-                """, (rs, row) -> new ProductRule(rs.getString("product_name"), rs.getString("category"),
-                rs.getBigDecimal("amount"), rs.getString("unit"), rs.getInt("accrue") == 1,
-                rs.getBigDecimal("gram_weight")));
+        return AnchorCatalog.rules(jdbc);
     }
 
     private List<MapRule> loadMaps() {
-        return jdbc.query("""
-                SELECT sort_no, rule_kind, keyword, unless_keyword, standard_name, category, gram_mode, remark
-                FROM anc_product_map
-                WHERE is_active = 1 AND status = 0
-                ORDER BY sort_no, id
-                """, (rs, row) -> new MapRule(rs.getInt("sort_no"), rs.getString("rule_kind"), rs.getString("keyword"),
-                rs.getString("unless_keyword"), rs.getString("standard_name"), rs.getString("category"),
-                rs.getString("gram_mode"), rs.getString("remark")));
+        return AnchorCatalog.maps(jdbc);
     }
 
     private Map<Long, String> loadAnchorNames() {
@@ -509,7 +692,16 @@ public class AnchorWeekService {
         return StringUtils.hasText(name) ? name : "";
     }
 
-    private record SaleRow(String subOrderNo, LocalDateTime payTime, String productName, String spec, BigDecimal qty,
+    private record LineSnap(String subOrderNo, LocalDateTime payTime, Long anchorId, String productName, String spec,
+                            String standardName, String category, BigDecimal qty, BigDecimal payable, BigDecimal freight,
+                            BigDecimal refund, BigDecimal net, BigDecimal commission) {
+    }
+
+    private record CloseRow(int status, String paidBy, Timestamp paidAt) {
+    }
+
+    private record SaleRow(String subOrderNo, LocalDateTime payTime, String productName, String spec,
+                           String standardName, String category, boolean mapLocked, BigDecimal qty,
                            BigDecimal payable, BigDecimal freight, BigDecimal refundAmount, String afterSaleStatus,
                            String talentId, String channelCode, String remark) {
     }

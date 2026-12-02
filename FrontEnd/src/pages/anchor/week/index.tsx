@@ -5,8 +5,12 @@ import dayjs, { type Dayjs } from 'dayjs';
 import PermissionButton from '@/components/Buttons/PermissionButton';
 import {
   listAncWeeksApi,
+  pageAncWeekLinesApi,
+  payAncWeekApi,
   settleAncWeekApi,
   type AncWeekBill,
+  type AncWeekChannel,
+  type AncWeekLine,
   type AncWeekResult,
   type AncWeekUnmatched,
 } from '@/api/payroll';
@@ -16,6 +20,8 @@ const CHANNELS = [
   { label: '抖音小时达', value: 'hour' },
   { label: '抖音旗舰店', value: 'flagship' },
 ];
+
+const PAY_LABEL = ['未核算', '已核算', '已发放'];
 
 function money(value?: number | null) {
   if (value == null) return '—';
@@ -47,6 +53,18 @@ const billColumns: ColumnsType<AncWeekBill> = [
   { title: '说明', dataIndex: 'remark', ellipsis: true },
 ];
 
+const lineColumns: ColumnsType<AncWeekLine> = [
+  { title: '子订单编号', dataIndex: 'subOrderNo', width: 180 },
+  { title: '支付时间', dataIndex: 'payTime', width: 170 },
+  { title: '主播', dataIndex: 'anchorName', width: 100 },
+  { title: '选购商品', dataIndex: 'productName', ellipsis: true },
+  { title: '标准品名', dataIndex: 'standardName', width: 140, ellipsis: true },
+  { title: '商品分类', dataIndex: 'categoryLabel', width: 110 },
+  { title: '数量', dataIndex: 'qty', width: 70 },
+  { title: '净销售额', dataIndex: 'netAmount', width: 100, render: (value) => money(value) },
+  { title: '单品提成', dataIndex: 'productCommission', width: 100, render: (value) => money(value) },
+];
+
 const unmatchedColumns: ColumnsType<AncWeekUnmatched> = [
   { title: '子订单编号', dataIndex: 'subOrderNo', width: 180 },
   { title: '支付时间', dataIndex: 'payTime', width: 170 },
@@ -56,8 +74,56 @@ const unmatchedColumns: ColumnsType<AncWeekUnmatched> = [
   { title: '原因', dataIndex: 'reason', ellipsis: true },
 ];
 
+const WeekLines = memo(function WeekLines({ weekDate, channelCode }: { weekDate: string; channelCode: string }) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [rows, setRows] = useState<AncWeekLine[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void pageAncWeekLinesApi({ weekDate, channelCode, pageNum: page, pageSize })
+      .then((res) => {
+        if (cancelled) return;
+        setRows(res?.rows ?? []);
+        setTotal(res?.total ?? 0);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [weekDate, channelCode, page, pageSize]);
+
+  return (
+    <Table<AncWeekLine>
+      className='mt-4'
+      rowKey={(row) => `${row.channelCode}-${row.subOrderNo}`}
+      size='small'
+      loading={loading}
+      scroll={{ x: 1200 }}
+      columns={lineColumns}
+      dataSource={rows}
+      pagination={{
+        current: page,
+        pageSize,
+        total,
+        showSizeChanger: true,
+        onChange: (next, size) => {
+          setPage(next);
+          setPageSize(size);
+        },
+      }}
+      locale={{ emptyText: '这一周还没有核算过的销售明细' }}
+    />
+  );
+});
+
 const AnchorWeekPage = memo(function AnchorWeekPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [weekDate, setWeekDate] = useState<Dayjs>(dayjs());
   const [channelCode, setChannelCode] = useState('');
   const [result, setResult] = useState<AncWeekResult | null>(null);
@@ -84,16 +150,51 @@ const AnchorWeekPage = memo(function AnchorWeekPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const settle = async () => {
+  const settle = async (channel?: string) => {
     setSettling(true);
     try {
-      const data = await settleAncWeekApi(payload());
-      setResult(data);
+      const data = await settleAncWeekApi({
+        weekDate: weekDate.format('YYYY-MM-DD'),
+        channelCode: channel || channelCode || undefined,
+      });
+      const listed = await listAncWeeksApi(payload());
+      setResult({ ...listed, unmatchedCount: data.unmatchedCount, unmatched: data.unmatched });
       message.success('本周已核算');
     } finally {
       setSettling(false);
     }
   };
+
+  const pay = (channel: AncWeekChannel) => {
+    modal.confirm({
+      title: `发放${channel.channelName}这一周的提成？`,
+      content: '发放之后，这一周的销售明细、售后退款、排班、粉丝和直播详情都不能再改，也不能重新核算。',
+      onOk: async () => {
+        const data = await payAncWeekApi({
+          weekDate: weekDate.format('YYYY-MM-DD'),
+          channelCode: channel.channelCode,
+        });
+        if (channelCode) {
+          setResult(data);
+        } else {
+          const paid = data.channels?.[0];
+          setResult((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  channels: prev.channels.map((item) =>
+                    item.channelCode === channel.channelCode && paid ? paid : item,
+                  ),
+                }
+              : data,
+          );
+        }
+        message.success('提成已发放');
+      },
+    });
+  };
+
+  const allPaid = !!result?.channels.length && result.channels.every((item) => item.payStatus === 2);
 
   return (
     <div className='flex flex-col gap-4'>
@@ -120,15 +221,14 @@ const AnchorWeekPage = memo(function AnchorWeekPage() {
             perm='payroll:anchor:edit'
             type='primary'
             loading={settling}
+            disabled={allPaid}
             onClick={() => void settle()}
           >
-            核算本周
+            重新核算
           </PermissionButton>
         </div>
         <p className='mt-3 mb-0 text-sm text-neutral-500'>
-          选周内任意一天。只取流量体裁为直播、且有支付时间的订单。有达人 ID
-          的归主播档案；没有的按排班开播、下播归属。净销售额 = 应付 − 运费 − 已同意退款的退商品金额。粉丝剔除抖音号
-          49136593613，汇总和明细不一致时用排班上的核对人数。
+          选周内任意一天。核算后可以查看每笔销售明细的单品提成，确认后发放。发放之后，这一周的销售明细、退款、排班、粉丝和直播详情不能再改，也不能重新核算。
         </p>
       </Card>
       {result && (result.unmatchedCount ?? 0) > 0 && (
@@ -142,6 +242,34 @@ const AnchorWeekPage = memo(function AnchorWeekPage() {
         <Card
           key={channel.channelCode}
           title={`${channel.channelName}　${channel.weekStart} 至 ${channel.weekEnd}（${channel.weekLabel}）`}
+          extra={
+            <div className='flex flex-wrap items-center gap-2'>
+              <Tag color={channel.payStatus === 2 ? 'success' : channel.payStatus === 1 ? 'processing' : 'default'}>
+                {PAY_LABEL[channel.payStatus ?? 0]}
+              </Tag>
+              {channel.payStatus === 2 && channel.paidAt ? (
+                <span className='text-sm text-neutral-500'>
+                  {channel.paidBy} {channel.paidAt}
+                </span>
+              ) : null}
+              <PermissionButton
+                perm='payroll:anchor:edit'
+                loading={settling}
+                disabled={channel.payStatus === 2}
+                onClick={() => void settle(channel.channelCode)}
+              >
+                重新核算
+              </PermissionButton>
+              <PermissionButton
+                perm='payroll:anchor:edit'
+                type='primary'
+                disabled={channel.payStatus !== 1}
+                onClick={() => pay(channel)}
+              >
+                发放提成
+              </PermissionButton>
+            </div>
+          }
         >
           <Table<AncWeekBill>
             rowKey='anchorId'
@@ -151,6 +279,11 @@ const AnchorWeekPage = memo(function AnchorWeekPage() {
             columns={billColumns}
             dataSource={channel.bills ?? []}
             locale={{ emptyText: '这一周还没有核算结果' }}
+          />
+          <WeekLines
+            key={`${channel.channelCode}-${channel.weekStart}-${channel.payStatus}`}
+            weekDate={weekDate.format('YYYY-MM-DD')}
+            channelCode={channel.channelCode}
           />
         </Card>
       ))}

@@ -46,6 +46,47 @@ public final class AnchorProductMaps {
         return List.copyOf(rules);
     }
 
+    /**
+     * 销售明细上已经记下的标准品名和分类。分类改成熟食、果蔬、其他时不再计提。
+     */
+    public static Hit fromMaintained(String standardName, String category, String product, String spec,
+                                     List<ProductRule> standards) {
+        String name = standardName == null ? "" : standardName.trim();
+        String given = category == null ? "" : category.trim();
+        if (name.isEmpty() && given.isEmpty()) {
+            return new Hit(null, null);
+        }
+        if (name.contains("+")) {
+            BigDecimal sum = BigDecimal.ZERO;
+            boolean any = false;
+            for (String part : name.split("\\+")) {
+                ProductRule found = find(standards, part.trim());
+                if (found != null) {
+                    sum = sum.add(found.amount());
+                    any = true;
+                }
+            }
+            if (any) {
+                String cat = given.isEmpty() ? "premium" : given;
+                return new Hit(new ProductRule(name, cat, sum, "piece", !blocked(cat)), null);
+            }
+        }
+        ProductRule standard = find(standards, name);
+        String cat = given.isEmpty() ? (standard == null ? "" : standard.category()) : given;
+        if (standard != null) {
+            BigDecimal grams = "kg".equals(standard.unit())
+                    ? AnchorCommissionCalculator.meatGrams(product, spec) : null;
+            return new Hit(new ProductRule(standard.keyword(), cat, standard.amount(), standard.unit(),
+                    standard.accrue() && !blocked(cat), standard.gramWeight()), grams);
+        }
+        if (blocked(cat) || !cat.isEmpty()) {
+            String unit = "cold".equals(cat) || "combo".equals(cat) ? "kg" : "piece";
+            BigDecimal grams = "kg".equals(unit) ? AnchorCommissionCalculator.meatGrams(product, spec) : null;
+            return new Hit(new ProductRule(name, cat, BigDecimal.ZERO, unit, false), grams);
+        }
+        return new Hit(null, null);
+    }
+
     public static Hit resolve(String product, String spec, String remark, List<MapRule> maps, List<ProductRule> standards) {
         if (maps == null || maps.isEmpty()) {
             return new Hit(null, null);
@@ -121,6 +162,10 @@ public final class AnchorProductMaps {
             }
         }
         return false;
+    }
+
+    private static boolean blocked(String category) {
+        return "cooked".equals(category) || "produce".equals(category) || "other".equals(category);
     }
 
     private static ProductRule find(List<ProductRule> standards, String name) {

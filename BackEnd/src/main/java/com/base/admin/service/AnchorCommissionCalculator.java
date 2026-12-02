@@ -301,11 +301,26 @@ public final class AnchorCommissionCalculator {
     public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
                                        BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
                                        List<ProductRule> rules, List<AnchorProductMaps.MapRule> maps) {
+        return calcLine(productName, spec, qty, payable, freight, refund, refundAgreed, remark, rules, maps,
+                false, "", "");
+    }
+
+    /**
+     * maintained 为 true 时，标准品名和分类以销售明细上保存的值为准，不再按选购商品重跑映射。
+     */
+    public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
+                                       BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
+                                       List<ProductRule> rules, List<AnchorProductMaps.MapRule> maps,
+                                       boolean maintained, String standardName, String category) {
         List<String> notes = new ArrayList<>();
         BigDecimal quantity = qty == null ? BigDecimal.ONE : qty;
         ProductRule rule;
         BigDecimal grams;
-        if (maps != null && !maps.isEmpty()) {
+        if (maintained) {
+            AnchorProductMaps.Hit hit = AnchorProductMaps.fromMaintained(standardName, category, productName, spec, rules);
+            rule = hit.rule();
+            grams = hit.grams();
+        } else if (maps != null && !maps.isEmpty()) {
             AnchorProductMaps.Hit hit = AnchorProductMaps.resolve(productName, spec, remark, maps, rules);
             rule = hit.rule();
             grams = hit.grams();

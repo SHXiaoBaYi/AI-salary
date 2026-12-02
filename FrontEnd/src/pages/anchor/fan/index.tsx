@@ -55,24 +55,27 @@ const AnchorFanPage = memo(function AnchorFanPage() {
       valueType: 'option',
       width: 140,
       search: false,
-      render: (_, row) => (
-        <ActionButtons
-          items={[
-            { key: 'edit', label: '编辑', perm: 'payroll:anchor:edit', onClick: () => openForm(row) },
-            {
-              key: 'delete',
-              label: '删除',
-              perm: 'payroll:anchor:edit',
-              confirmTitle: '删除这条粉丝记录？',
-              onClick: async () => {
-                await deleteAncFanApi(row.id);
-                message.success('已删除');
-                actionRef.current?.reload();
+      render: (_, row) =>
+        row.commissionLocked ? (
+          <Tag>已发放</Tag>
+        ) : (
+          <ActionButtons
+            items={[
+              { key: 'edit', label: '编辑', perm: 'payroll:anchor:edit', onClick: () => openForm(row) },
+              {
+                key: 'delete',
+                label: '删除',
+                perm: 'payroll:anchor:edit',
+                confirmTitle: '删除这条粉丝记录？',
+                onClick: async () => {
+                  await deleteAncFanApi(row.id);
+                  message.success('已删除');
+                  actionRef.current?.reload();
+                },
               },
-            },
-          ]}
-        />
-      ),
+            ]}
+          />
+        ),
     },
     {
       title: '抖音号',

@@ -650,6 +650,9 @@ CREATE TABLE IF NOT EXISTS anc_sale_line (
   pay_time           DATETIME      NULL                    COMMENT '支付完成时间',
   product_name       VARCHAR(200)  NOT NULL                COMMENT '选购商品',
   spec               VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '商品规格',
+  standard_name      VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '映射后的标准品名，核算以此为准',
+  category           VARCHAR(16)   NOT NULL DEFAULT ''     COMMENT '商品分类 premium/cold/combo/cooked/produce/other/trial',
+  map_locked         TINYINT       NOT NULL DEFAULT 0      COMMENT '1人工改过标准品名或分类，导入不覆盖',
   qty                DECIMAL(12,2) NOT NULL DEFAULT 1      COMMENT '商品数量',
   unit_price         DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '商品单价',
   payable            DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '订单应付金额',
@@ -829,3 +832,43 @@ CREATE TABLE IF NOT EXISTS anc_week_bill (
   PRIMARY KEY (id),
   UNIQUE KEY uk_anc_week_bill (week_start, channel_code, anchor_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播周提成';
+
+CREATE TABLE IF NOT EXISTS anc_week_close (
+  id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  week_start   DATE         NOT NULL                COMMENT '周起始日',
+  week_end     DATE         NOT NULL                COMMENT '周结束日',
+  channel_code VARCHAR(32)  NOT NULL                COMMENT '渠道',
+  pay_status   TINYINT      NOT NULL DEFAULT 0      COMMENT '0已核算 1已发放',
+  paid_by      VARCHAR(50)  NOT NULL DEFAULT ''     COMMENT '发放人',
+  paid_time    DATETIME     NULL                    COMMENT '发放时间',
+  create_by    VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
+  create_time  DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  update_by    VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
+  update_time  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  is_active    TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_anc_week_close (week_start, channel_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播周提成发放';
+
+CREATE TABLE IF NOT EXISTS anc_week_line (
+  id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+  week_start          DATE          NOT NULL                COMMENT '周起始日',
+  channel_code        VARCHAR(32)   NOT NULL                COMMENT '渠道',
+  anchor_id           BIGINT        NOT NULL                COMMENT '归属主播',
+  sub_order_no        VARCHAR(40)   NOT NULL                COMMENT '子订单编号',
+  pay_time            DATETIME      NULL                    COMMENT '支付完成时间',
+  product_name        VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '选购商品',
+  spec                VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '规格',
+  standard_name       VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '标准品名',
+  category            VARCHAR(16)   NOT NULL DEFAULT ''     COMMENT '商品分类',
+  qty                 DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '数量',
+  payable             DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '应付',
+  freight             DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '运费',
+  refund_amount       DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '退商品金额',
+  net_amount          DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '净销售额',
+  product_commission  DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '单品提成',
+  create_time         DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_anc_week_line (week_start, channel_code, sub_order_no),
+  KEY idx_anc_week_line_anchor (week_start, channel_code, anchor_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='已核算的销售明细提成';

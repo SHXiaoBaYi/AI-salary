@@ -1,6 +1,10 @@
 package com.base.admin.config;
 
+import com.base.admin.service.AnchorCatalog;
 import com.base.admin.service.AnchorProductMaps;
+import com.base.admin.service.AnchorCommissionCalculator.ProductRule;
+import com.base.admin.service.AnchorProductMaps.Hit;
+import com.base.admin.service.AnchorProductMaps.MapRule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -817,6 +821,9 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                   pay_time           DATETIME      NULL                    COMMENT '支付完成时间',
                   product_name       VARCHAR(200)  NOT NULL                COMMENT '选购商品',
                   spec               VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '商品规格',
+                  standard_name      VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '映射后的标准品名，核算以此为准',
+                  category           VARCHAR(16)   NOT NULL DEFAULT ''     COMMENT '商品分类',
+                  map_locked         TINYINT       NOT NULL DEFAULT 0      COMMENT '1人工改过标准品名或分类，导入不覆盖',
                   qty                DECIMAL(12,2) NOT NULL DEFAULT 1      COMMENT '商品数量',
                   unit_price         DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '商品单价',
                   payable            DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '订单应付金额',
@@ -1002,6 +1009,48 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                   UNIQUE KEY uk_anc_week_bill (week_start, channel_code, anchor_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播周提成'
                 """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS anc_week_close (
+                  id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+                  week_start   DATE         NOT NULL                COMMENT '周起始日',
+                  week_end     DATE         NOT NULL                COMMENT '周结束日',
+                  channel_code VARCHAR(32)  NOT NULL                COMMENT '渠道',
+                  pay_status   TINYINT      NOT NULL DEFAULT 0      COMMENT '0已核算 1已发放',
+                  paid_by      VARCHAR(50)  NOT NULL DEFAULT ''     COMMENT '发放人',
+                  paid_time    DATETIME     NULL                    COMMENT '发放时间',
+                  create_by    VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
+                  create_time  DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                  update_by    VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
+                  update_time  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                  is_active    TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+                  PRIMARY KEY (id),
+                  UNIQUE KEY uk_anc_week_close (week_start, channel_code)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播周提成发放'
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS anc_week_line (
+                  id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+                  week_start          DATE          NOT NULL                COMMENT '周起始日',
+                  channel_code        VARCHAR(32)   NOT NULL                COMMENT '渠道',
+                  anchor_id           BIGINT        NOT NULL                COMMENT '归属主播',
+                  sub_order_no        VARCHAR(40)   NOT NULL                COMMENT '子订单编号',
+                  pay_time            DATETIME      NULL                    COMMENT '支付完成时间',
+                  product_name        VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '选购商品',
+                  spec                VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '规格',
+                  standard_name       VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '标准品名',
+                  category            VARCHAR(16)   NOT NULL DEFAULT ''     COMMENT '商品分类',
+                  qty                 DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '数量',
+                  payable             DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '应付',
+                  freight             DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '运费',
+                  refund_amount       DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '退商品金额',
+                  net_amount          DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '净销售额',
+                  product_commission  DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '单品提成',
+                  create_time         DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                  PRIMARY KEY (id),
+                  UNIQUE KEY uk_anc_week_line (week_start, channel_code, sub_order_no),
+                  KEY idx_anc_week_line_anchor (week_start, channel_code, anchor_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='已核算的销售明细提成'
+                """);
         ensureColumn("anc_product_rate", "gram_weight", """
                 ALTER TABLE anc_product_rate
                 ADD COLUMN gram_weight DECIMAL(12,2) NULL COMMENT '单件克重，克。空则从规格解析' AFTER unit
@@ -1014,6 +1063,19 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
         restoreStandardProducts();
         ensureProductMap();
         seedProductMaps();
+        ensureColumn("anc_sale_line", "standard_name", """
+                ALTER TABLE anc_sale_line
+                ADD COLUMN standard_name VARCHAR(200) NOT NULL DEFAULT '' COMMENT '映射后的标准品名，核算以此为准' AFTER spec
+                """);
+        ensureColumn("anc_sale_line", "category", """
+                ALTER TABLE anc_sale_line
+                ADD COLUMN category VARCHAR(16) NOT NULL DEFAULT '' COMMENT '商品分类' AFTER standard_name
+                """);
+        ensureColumn("anc_sale_line", "map_locked", """
+                ALTER TABLE anc_sale_line
+                ADD COLUMN map_locked TINYINT NOT NULL DEFAULT 0 COMMENT '1人工改过标准品名或分类，导入不覆盖' AFTER category
+                """);
+        fillSaleStandardNames();
         seedAnchorChannel("hour", "抖音小时达", 6, "2026-04-11",
                 "原表标题为 2026.4.11-2026.5.15。后续周核算仍沿用，截止日留空。周界按周六至周五补齐。",
                 1,
@@ -1333,6 +1395,42 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                   KEY idx_anc_product_map_sort (sort_no, status)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='选购商品到单品标准的映射'
                 """);
+    }
+
+    /** 还没记下标准品名的销售明细，按当前映射补一次。已经人工改过的不覆盖。 */
+    private void fillSaleStandardNames() {
+        List<ProductRule> rules = AnchorCatalog.rules(jdbc);
+        List<MapRule> maps = AnchorCatalog.maps(jdbc);
+        List<Object[]> rows = jdbc.query("""
+                SELECT id, product_name, spec, remark
+                FROM anc_sale_line
+                WHERE is_active = 1 AND map_locked = 0 AND standard_name = '' AND category = ''
+                """, (rs, row) -> new Object[]{rs.getLong("id"), rs.getString("product_name"),
+                rs.getString("spec"), rs.getString("remark")});
+        int filled = 0;
+        for (Object[] row : rows) {
+            Hit hit = AnchorProductMaps.resolve((String) row[1], (String) row[2], (String) row[3], maps, rules);
+            if (hit.rule() == null) {
+                continue;
+            }
+            String name = hit.rule().keyword() == null ? "" : hit.rule().keyword();
+            String category = hit.rule().category() == null ? "" : hit.rule().category();
+            if (name.isEmpty() && category.isEmpty()) {
+                continue;
+            }
+            if (name.length() > 200) {
+                name = name.substring(0, 200);
+            }
+            jdbc.update("""
+                    UPDATE anc_sale_line
+                    SET standard_name = ?, category = ?, update_by = 'system'
+                    WHERE id = ? AND map_locked = 0 AND standard_name = '' AND category = ''
+                    """, name, category, row[0]);
+            filled++;
+        }
+        if (filled > 0) {
+            log.info("销售明细补上标准品名和分类 {} 行", filled);
+        }
     }
 
     /** 映射表为空时写入规律。已经有人改过的行不覆盖。 */

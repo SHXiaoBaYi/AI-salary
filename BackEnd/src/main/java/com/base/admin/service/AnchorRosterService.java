@@ -31,9 +31,12 @@ import java.util.Set;
 public class AnchorRosterService {
 
     private static final Set<String> CHANNELS = Set.of("hour", "flagship");
+    private static final Set<String> CATEGORIES = Set.of(
+            "premium", "cold", "combo", "cooked", "produce", "other", "trial");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final JdbcTemplate jdbc;
+    private final AnchorPeriodLock periodLock;
 
     public PageResult<AncAnchorVO> pageAnchors(AncAnchorQueryDTO query) {
         int pageNum = pageNum(query.getPageNum());
@@ -144,6 +147,14 @@ public class AnchorRosterService {
             where.append(" AND s.product_name LIKE ?");
             args.add("%" + query.getProductName().trim() + "%");
         }
+        if (StringUtils.hasText(query.getStandardName())) {
+            where.append(" AND s.standard_name LIKE ?");
+            args.add("%" + query.getStandardName().trim() + "%");
+        }
+        if (StringUtils.hasText(query.getCategory())) {
+            where.append(" AND s.category = ?");
+            args.add(query.getCategory().trim());
+        }
         if (StringUtils.hasText(query.getTalentId())) {
             where.append(" AND s.talent_id LIKE ?");
             args.add("%" + query.getTalentId().trim() + "%");
@@ -175,10 +186,10 @@ public class AnchorRosterService {
         pageArgs.add(pageSize);
         pageArgs.add((pageNum - 1L) * pageSize);
         List<AncSaleLineVO> rows = jdbc.query("""
-                SELECT s.id, s.parent_order_no, s.sub_order_no, s.pay_time, s.product_name, s.spec, s.qty,
-                       s.unit_price, s.payable, s.freight, s.refund_amount, s.net_amount, s.order_status,
-                       s.talent_id, s.talent_name, s.after_sale_status, s.traffic_type, s.anchor_id,
-                       a.anchor_name, s.channel_code, s.shop_name, s.remark
+                SELECT s.id, s.parent_order_no, s.sub_order_no, s.pay_time, s.product_name, s.spec,
+                       s.standard_name, s.category, s.qty, s.unit_price, s.payable, s.freight, s.refund_amount,
+                       s.net_amount, s.order_status, s.talent_id, s.talent_name, s.after_sale_status, s.traffic_type,
+                       s.anchor_id, a.anchor_name, s.channel_code, s.shop_name, s.remark
                 """ + from + where + " ORDER BY s.pay_time DESC, s.id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> {
                     AncSaleLineVO vo = new AncSaleLineVO();
@@ -189,6 +200,9 @@ public class AnchorRosterService {
                     vo.setPayTime(payTime == null ? null : payTime.toLocalDateTime());
                     vo.setProductName(rs.getString("product_name"));
                     vo.setSpec(rs.getString("spec"));
+                    vo.setStandardName(rs.getString("standard_name"));
+                    vo.setCategory(rs.getString("category"));
+                    vo.setCategoryLabel(AnchorCommissionCalculator.categoryLabel(vo.getCategory()));
                     vo.setQty(rs.getBigDecimal("qty"));
                     vo.setUnitPrice(rs.getBigDecimal("unit_price"));
                     vo.setPayable(rs.getBigDecimal("payable"));
@@ -208,6 +222,7 @@ public class AnchorRosterService {
                     vo.setRemark(rs.getString("remark"));
                     return vo;
                 }, pageArgs.toArray());
+        periodLock.markSales(rows);
         return new PageResult<>(total == null ? 0 : total, rows);
     }
 
@@ -222,37 +237,42 @@ public class AnchorRosterService {
         BigDecimal freight = money(dto.getFreight(), 2);
         BigDecimal refund = money(dto.getRefundAmount(), 2);
         BigDecimal net = AnchorCommissionCalculator.netGmv(payable, freight, refund);
+        String spec = text(dto.getSpec());
+        String remark = text(dto.getRemark());
+        MappedProduct mapped = mappedProduct(dto, product, spec, remark);
         ResolvedAnchor resolved = resolveAnchor(dto.getAnchorId(), text(dto.getTalentId()), text(dto.getTalentName()),
                 text(dto.getChannelCode()), text(dto.getShopName()));
         String traffic = StringUtils.hasText(dto.getTrafficType()) ? dto.getTrafficType().trim() : "直播";
         String user = currentUser();
         Timestamp payTime = dto.getPayTime() == null ? null : Timestamp.valueOf(dto.getPayTime());
+        periodLock.assertSaleWritable(dto.getId(), dto.getPayTime(), resolved.channelCode());
         if (dto.getId() == null) {
             assertSubOrderFree(subNo, null);
             jdbc.update("""
                     INSERT INTO anc_sale_line
-                      (parent_order_no, sub_order_no, pay_time, product_name, spec, qty, unit_price, payable, freight,
-                       refund_amount, net_amount, order_status, talent_id, talent_name, after_sale_status, traffic_type,
-                       anchor_id, channel_code, shop_name, remark, create_by, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-                    """, parentNo, subNo, payTime, product, text(dto.getSpec()), qty, unitPrice, payable, freight, refund,
-                    net, text(dto.getOrderStatus()), resolved.talentId(), resolved.talentName(),
-                    text(dto.getAfterSaleStatus()), traffic, resolved.anchorId(), resolved.channelCode(),
-                    resolved.shopName(), text(dto.getRemark()), user);
+                      (parent_order_no, sub_order_no, pay_time, product_name, spec, standard_name, category, map_locked,
+                       qty, unit_price, payable, freight, refund_amount, net_amount, order_status, talent_id, talent_name,
+                       after_sale_status, traffic_type, anchor_id, channel_code, shop_name, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    """, parentNo, subNo, payTime, product, spec, mapped.name(), mapped.category(), mapped.locked(),
+                    qty, unitPrice, payable, freight, refund, net, text(dto.getOrderStatus()), resolved.talentId(),
+                    resolved.talentName(), text(dto.getAfterSaleStatus()), traffic, resolved.anchorId(),
+                    resolved.channelCode(), resolved.shopName(), remark, user);
             return;
         }
         assertSubOrderFree(subNo, dto.getId());
         int rows = jdbc.update("""
                 UPDATE anc_sale_line
-                SET parent_order_no = ?, sub_order_no = ?, pay_time = ?, product_name = ?, spec = ?, qty = ?,
-                    unit_price = ?, payable = ?, freight = ?, refund_amount = ?, net_amount = ?, order_status = ?,
-                    talent_id = ?, talent_name = ?, after_sale_status = ?, traffic_type = ?, anchor_id = ?,
-                    channel_code = ?, shop_name = ?, remark = ?, update_by = ?
+                SET parent_order_no = ?, sub_order_no = ?, pay_time = ?, product_name = ?, spec = ?,
+                    standard_name = ?, category = ?, map_locked = 1, qty = ?, unit_price = ?, payable = ?, freight = ?,
+                    refund_amount = ?, net_amount = ?, order_status = ?, talent_id = ?, talent_name = ?,
+                    after_sale_status = ?, traffic_type = ?, anchor_id = ?, channel_code = ?, shop_name = ?,
+                    remark = ?, update_by = ?
                 WHERE id = ? AND is_active = 1
-                """, parentNo, subNo, payTime, product, text(dto.getSpec()), qty, unitPrice, payable, freight, refund,
-                net, text(dto.getOrderStatus()), resolved.talentId(), resolved.talentName(),
+                """, parentNo, subNo, payTime, product, spec, mapped.name(), mapped.category(), qty, unitPrice, payable,
+                freight, refund, net, text(dto.getOrderStatus()), resolved.talentId(), resolved.talentName(),
                 text(dto.getAfterSaleStatus()), traffic, resolved.anchorId(), resolved.channelCode(),
-                resolved.shopName(), text(dto.getRemark()), user, dto.getId());
+                resolved.shopName(), remark, user, dto.getId());
         if (rows == 0) {
             throw new BusinessException("销售明细不存在");
         }
@@ -260,6 +280,7 @@ public class AnchorRosterService {
 
     @Transactional
     public void deleteSale(Long id) {
+        periodLock.assertSaleWritable(id, null, "");
         int rows = jdbc.update("""
                 UPDATE anc_sale_line SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
                 """, currentUser(), id);
@@ -364,6 +385,31 @@ public class AnchorRosterService {
 
     private static BigDecimal money(BigDecimal value, int scale) {
         return (value == null ? BigDecimal.ZERO : value).setScale(scale, RoundingMode.HALF_UP);
+    }
+
+    private MappedProduct mappedProduct(AncSaleLineDTO dto, String product, String spec, String remark) {
+        String name = clip(text(dto.getStandardName()), 200);
+        String category = text(dto.getCategory());
+        if (!category.isEmpty() && !CATEGORIES.contains(category)) {
+            throw new BusinessException("分类不正确");
+        }
+        if (dto.getId() == null && name.isEmpty() && category.isEmpty()) {
+            AnchorProductMaps.Hit hit = AnchorProductMaps.resolve(product, spec, remark,
+                    AnchorCatalog.maps(jdbc), AnchorCatalog.rules(jdbc));
+            if (hit.rule() != null) {
+                name = clip(hit.rule().keyword() == null ? "" : hit.rule().keyword(), 200);
+                category = hit.rule().category() == null ? "" : hit.rule().category();
+            }
+            return new MappedProduct(name, category, 0);
+        }
+        return new MappedProduct(name, category, 1);
+    }
+
+    private static String clip(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    private record MappedProduct(String name, String category, int locked) {
     }
 
     private static String text(String value) {

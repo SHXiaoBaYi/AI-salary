@@ -1,6 +1,7 @@
 com\base\admin\controller\SysMenuController.class
 com\base\admin\domain\vo\AncProductMapVO.class
 com\base\admin\domain\dto\PayEmployeeFeeQueryDTO.class
+com\base\admin\service\AnchorCatalog.class
 com\base\admin\service\PayrollEmployeeService$1.class
 com\base\admin\aspect\PermissionAspect.class
 com\base\admin\service\PayrollCalendarService.class
@@ -80,6 +81,7 @@ com\base\admin\domain\dto\AncAnchorQueryDTO.class
 com\base\admin\service\AnchorWeekCalculator$FanUse.class
 com\base\admin\annotation\RequiresPermission.class
 com\base\admin\domain\vo\AncWeekResultVO.class
+com\base\admin\service\AnchorWeekService$LineSnap.class
 com\base\admin\controller\AnchorRosterController.class
 com\base\admin\service\SysRoleService.class
 com\base\admin\domain\vo\AncPolicyVO.class
@@ -146,6 +148,7 @@ com\base\admin\service\PayrollBaseService.class
 com\base\admin\service\PayrollAttendanceSummaryService$Agg.class
 com\base\admin\service\PayrollWageExportService$Line.class
 com\base\admin\domain\dto\PayWageExportDTO.class
+com\base\admin\service\AnchorRosterService$MappedProduct.class
 com\base\admin\service\PayrollSocialCalcService$Item.class
 com\base\admin\service\AnchorCommissionService.class
 com\base\admin\domain\vo\AncImportResultVO.class
@@ -176,10 +179,12 @@ com\base\admin\service\AnchorProductMaps$MapRule.class
 com\base\admin\service\PayrollAttendanceSyncService$1.class
 com\base\admin\domain\entity\SysAiProvider.class
 com\base\admin\domain\dto\AncScheduleQueryDTO.class
+com\base\admin\service\AnchorPeriodLock.class
 com\base\admin\domain\dto\PayWorkCalendarMonthDTO.class
 com\base\admin\domain\vo\UserImportResultVO.class
 com\base\admin\util\SecurityUtils.class
 com\base\admin\domain\dto\AncTierDTO.class
+com\base\admin\service\AnchorWeekService$CloseRow.class
 com\base\admin\domain\dto\UserDTO.class
 com\base\admin\domain\vo\SysAiProviderVO.class
 com\base\admin\domain\dto\AncPreviewDTO.class
@@ -193,6 +198,7 @@ com\base\admin\service\PayrollSocialService.class
 com\base\admin\domain\dto\PayPostQueryDTO.class
 com\base\admin\domain\dto\DingTalkSsoDTO.class
 com\base\admin\service\PayrollWageExportService$Emp.class
+com\base\admin\domain\vo\AncWeekLineVO.class
 com\base\admin\service\PayrollSocialCalcService$Rule.class
 com\base\admin\service\PayrollAttendanceSyncService.class
 com\base\admin\domain\dto\PayLateRuleDTO.class
@@ -239,6 +245,7 @@ com\base\admin\config\OpenApiConfig.class
 com\base\admin\domain\dto\ResetPwdDTO.class
 com\base\admin\domain\entity\SysRoleMenu.class
 com\base\admin\service\PayrollWageExportService$Att.class
+com\base\admin\service\AnchorPeriodLock$Stamp.class
 com\base\admin\domain\dto\PayEmployeeFeeDTO.class
 com\base\admin\domain\vo\LoginVO$LoginVOBuilder.class
 com\base\admin\domain\dto\RoleMenuDTO.class
@@ -251,6 +258,8 @@ com\base\admin\service\PayrollDingTalkPullService$PeriodWindow.class
 com\base\admin\config\MybatisPlusConfig$1.class
 com\base\admin\exception\GlobalExceptionHandler.class
 com\base\admin\common\BaseEntity.class
+com\base\admin\service\AnchorPeriodLock$PaidWeek.class
+com\base\admin\domain\dto\AncWeekLineQueryDTO.class
 com\base\admin\mapper\SysRoleMapper.class
 com\base\admin\domain\vo\SysAiProviderVO$SysAiProviderVOBuilder.class
 com\base\admin\domain\dto\LoginDTO.class

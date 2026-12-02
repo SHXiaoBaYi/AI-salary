@@ -738,6 +738,9 @@ export type AncSaleLine = {
   payTime?: string | null;
   productName: string;
   spec?: string;
+  standardName?: string;
+  category?: string;
+  categoryLabel?: string;
   qty: number;
   unitPrice?: number;
   payable?: number;
@@ -755,6 +758,7 @@ export type AncSaleLine = {
   channelLabel?: string;
   shopName?: string;
   remark?: string;
+  commissionLocked?: boolean;
 };
 
 export function pageAncAnchorsApi(params: {
@@ -872,6 +876,7 @@ export type AncRefund = {
   operatorName?: string;
   negotiateLog?: string;
   exchangeProduct?: string;
+  commissionLocked?: boolean;
 };
 
 export type AncSchedule = {
@@ -887,6 +892,7 @@ export type AncSchedule = {
   rawFanCount?: number;
   fanMismatch?: boolean;
   remark?: string;
+  commissionLocked?: boolean;
 };
 
 export type AncFan = {
@@ -896,6 +902,7 @@ export type AncFan = {
   liveStart: string;
   excluded?: boolean;
   remark?: string;
+  commissionLocked?: boolean;
 };
 
 export type AncWeekBill = {
@@ -930,7 +937,26 @@ export type AncWeekChannel = {
   weekStart: string;
   weekEnd: string;
   weekLabel: string;
+  payStatus?: number;
+  paidBy?: string;
+  paidAt?: string;
   bills: AncWeekBill[];
+};
+
+export type AncWeekLine = {
+  channelCode?: string;
+  channelLabel?: string;
+  anchorId?: number;
+  anchorName?: string;
+  subOrderNo: string;
+  payTime?: string;
+  productName?: string;
+  spec?: string;
+  standardName?: string;
+  categoryLabel?: string;
+  qty?: number;
+  netAmount?: number;
+  productCommission?: number;
 };
 
 export type AncWeekResult = {
@@ -1020,6 +1046,7 @@ export type AncLiveSession = {
   scheduleStart?: string | null;
   scheduleEnd?: string | null;
   linked?: boolean;
+  commissionLocked?: boolean;
 };
 
 export function pageAncLivesApi(params: {
@@ -1043,6 +1070,20 @@ export function listAncWeeksApi(data: { weekDate?: string; channelCode?: string 
 
 export function settleAncWeekApi(data: { weekDate?: string; channelCode?: string }) {
   return request.post<unknown, AncWeekResult>('/payroll/anchor/weeks/settle', data);
+}
+
+export function payAncWeekApi(data: { weekDate?: string; channelCode?: string }) {
+  return request.post<unknown, AncWeekResult>('/payroll/anchor/weeks/pay', data);
+}
+
+export function pageAncWeekLinesApi(data: {
+  weekDate?: string;
+  channelCode?: string;
+  anchorId?: number;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request.post<unknown, PageResult<AncWeekLine>>('/payroll/anchor/weeks/lines', data);
 }
 
 export function savePaySocialRuleApi(data: Pick<PaySocialRule, 'id' | 'baseMin' | 'baseMax' | 'remark' | 'items'>) {

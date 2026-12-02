@@ -43,6 +43,7 @@ public class AnchorLiveService {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final JdbcTemplate jdbc;
+    private final AnchorPeriodLock periodLock;
 
     public PageResult<AncRefundVO> pageRefunds(AncRefundQueryDTO query) {
         int pageNum = pageNum(query.getPageNum());
@@ -88,6 +89,7 @@ public class AnchorLiveService {
                 """ + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> mapRefund(rs),
                 pageArgs.toArray());
+        periodLock.markRefunds(rows);
         return new PageResult<>(total == null ? 0 : total, rows);
     }
 
@@ -98,6 +100,7 @@ public class AnchorLiveService {
         Timestamp arrival = dto.getArrivalTime() != null ? Timestamp.valueOf(dto.getArrivalTime())
                 : dto.getRefundTime() == null ? null : Timestamp.valueOf(dto.getRefundTime());
         String user = currentUser();
+        periodLock.assertRefundWritable(dto.getId(), dto.getSubOrderNo());
         if (dto.getId() == null) {
             jdbc.update("""
                     INSERT INTO anc_refund
@@ -143,6 +146,7 @@ public class AnchorLiveService {
 
     @Transactional
     public void deleteRefund(Long id) {
+        periodLock.assertRefundWritable(id, "");
         int rows = jdbc.update("""
                 UPDATE anc_refund SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
                 """, currentUser(), id);
@@ -203,6 +207,7 @@ public class AnchorLiveService {
                     return vo;
                 }, pageArgs.toArray());
         fillRawFans(rows);
+        periodLock.markSchedules(rows);
         return new PageResult<>(total == null ? 0 : total, rows);
     }
 
@@ -219,6 +224,7 @@ public class AnchorLiveService {
         String user = currentUser();
         Timestamp start = Timestamp.valueOf(dto.getLiveStart());
         Timestamp end = Timestamp.valueOf(dto.getLiveEnd());
+        periodLock.assertScheduleWritable(dto.getId(), dto.getLiveStart(), dto.getLiveEnd(), channel);
         if (dto.getId() == null) {
             jdbc.update("""
                     INSERT INTO anc_schedule
@@ -245,6 +251,7 @@ public class AnchorLiveService {
 
     @Transactional
     public void deleteSchedule(Long id) {
+        periodLock.assertScheduleWritable(id, null, null, "");
         int rows = jdbc.update("""
                 UPDATE anc_schedule SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
                 """, currentUser(), id);
@@ -273,18 +280,25 @@ public class AnchorLiveService {
         });
         List<long[]> lives = new ArrayList<>();
         List<String> accounts = new ArrayList<>();
+        List<String> liveChannels = new ArrayList<>();
         List<LocalDateTime> starts = new ArrayList<>();
         jdbc.query("""
-                SELECT id, account_name, live_start FROM anc_live_session WHERE is_active = 1
+                SELECT id, account_name, live_start, channel_code FROM anc_live_session WHERE is_active = 1
                 """, rs -> {
             lives.add(new long[]{rs.getLong("id"), 0L});
             accounts.add(rs.getString("account_name"));
+            liveChannels.add(rs.getString("channel_code"));
             Timestamp start = rs.getTimestamp("live_start");
             starts.add(start == null ? null : start.toLocalDateTime());
         });
         int linked = 0;
         int open = 0;
         for (int i = 0; i < lives.size(); i++) {
+            try {
+                periodLock.assertLiveWritable(lives.get(i)[0], starts.get(i), liveChannels.get(i));
+            } catch (BusinessException locked) {
+                continue;
+            }
             AnchorWeekCalculator.Session best = AnchorWeekCalculator.matchSession(
                     starts.get(i), AnchorImportSupport.channelCode(accounts.get(i)), schedules);
             long scheduleId = best == null ? 0L : best.id();
@@ -303,6 +317,11 @@ public class AnchorLiveService {
             }
         }
         for (Long scheduleId : affected) {
+            try {
+                periodLock.assertScheduleWritable(scheduleId, null, null, "");
+            } catch (BusinessException locked) {
+                continue;
+            }
             Integer sum = jdbc.queryForObject("""
                     SELECT COALESCE(SUM(new_fan_count), 0) FROM anc_live_session
                     WHERE is_active = 1 AND schedule_id = ?
@@ -358,11 +377,13 @@ public class AnchorLiveService {
                        a.anchor_name, s.channel_code, sch.live_start AS schedule_start, sch.live_end AS schedule_end
                 """ + fromSql + where + " ORDER BY s.live_start DESC, s.id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> mapLive(rs), pageArgs.toArray());
+        periodLock.markLives(rows);
         return new PageResult<>(total == null ? 0 : total, rows);
     }
 
     @Transactional
     public void deleteLiveSession(Long id) {
+        periodLock.assertLiveWritable(id, null, "");
         Long scheduleId = oneSchedule(id);
         int rows = jdbc.update("""
                 UPDATE anc_live_session SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
@@ -371,6 +392,11 @@ public class AnchorLiveService {
             throw new BusinessException("直播详情不存在");
         }
         if (scheduleId != null && scheduleId > 0) {
+            try {
+                periodLock.assertScheduleWritable(scheduleId, null, null, "");
+            } catch (BusinessException locked) {
+                return;
+            }
             Integer sum = jdbc.queryForObject("""
                     SELECT COALESCE(SUM(new_fan_count), 0) FROM anc_live_session
                     WHERE is_active = 1 AND schedule_id = ?
@@ -411,6 +437,7 @@ public class AnchorLiveService {
                 (rs, row) -> mapFan(rs.getLong("id"), rs.getString("douyin_no"), rs.getString("nickname"),
                         rs.getTimestamp("live_start"), rs.getString("remark")),
                 pageArgs.toArray());
+        periodLock.markFans(rows);
         return new PageResult<>(total == null ? 0 : total, rows);
     }
 
@@ -419,6 +446,7 @@ public class AnchorLiveService {
         String douyin = dto.getDouyinNo().trim();
         Timestamp start = Timestamp.valueOf(dto.getLiveStart());
         String user = currentUser();
+        periodLock.assertFanWritable(dto.getId(), dto.getLiveStart());
         if (dto.getId() == null) {
             jdbc.update("""
                     INSERT INTO anc_fan (douyin_no, nickname, live_start, remark, create_by, is_active)
@@ -438,6 +466,7 @@ public class AnchorLiveService {
 
     @Transactional
     public void deleteFan(Long id) {
+        periodLock.assertFanWritable(id, null);
         int rows = jdbc.update("""
                 UPDATE anc_fan SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
                 """, currentUser(), id);

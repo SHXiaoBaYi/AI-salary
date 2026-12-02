@@ -16,6 +16,12 @@ public class AncSaleLineQueryDTO extends PageQuery {
     @Schema(description = "选购商品")
     private String productName;
 
+    @Schema(description = "标准品名")
+    private String standardName;
+
+    @Schema(description = "商品分类")
+    private String category;
+
     @Schema(description = "达人ID")
     private String talentId;
 

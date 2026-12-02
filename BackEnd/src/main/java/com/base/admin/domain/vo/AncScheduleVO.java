@@ -47,4 +47,7 @@ public class AncScheduleVO {
 
     @Schema(description = "备注")
     private String remark;
+
+    @Schema(description = "提成已发放，页面不能再改")
+    private Boolean commissionLocked;
 }

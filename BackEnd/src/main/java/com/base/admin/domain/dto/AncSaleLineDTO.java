@@ -41,6 +41,14 @@ public class AncSaleLineDTO {
     @Schema(description = "商品规格")
     private String spec;
 
+    @Size(max = 200, message = "标准品名过长")
+    @Schema(description = "映射后的标准品名。核算用这个名字找单品标准，留空表示这行不按标准计提")
+    private String standardName;
+
+    @Size(max = 16, message = "商品分类过长")
+    @Schema(description = "商品分类 premium/cold/combo/cooked/produce/other/trial。核算以这里保存的分类为准")
+    private String category;
+
     @NotNull(message = "请填写数量")
     @DecimalMin(value = "0", message = "数量不能为负")
     @Schema(description = "商品数量", example = "1")

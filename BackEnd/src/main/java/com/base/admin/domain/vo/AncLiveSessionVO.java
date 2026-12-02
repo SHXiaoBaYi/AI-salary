@@ -80,4 +80,7 @@ public class AncLiveSessionVO {
 
     @Schema(description = "是否已按开播时间挂上排班")
     private Boolean linked;
+
+    @Schema(description = "提成已发放，页面不能再改")
+    private Boolean commissionLocked;
 }

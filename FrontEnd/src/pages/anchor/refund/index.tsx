@@ -147,24 +147,27 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
       valueType: 'option',
       width: 140,
       search: false,
-      render: (_, row) => (
-        <ActionButtons
-          items={[
-            { key: 'edit', label: '编辑', perm: 'payroll:anchor:edit', onClick: () => openForm(row) },
-            {
-              key: 'delete',
-              label: '删除',
-              perm: 'payroll:anchor:edit',
-              confirmTitle: '删除这条售后退款？',
-              onClick: async () => {
-                await deleteAncRefundApi(row.id);
-                message.success('已删除');
-                actionRef.current?.reload();
+      render: (_, row) =>
+        row.commissionLocked ? (
+          <Tag>已发放</Tag>
+        ) : (
+          <ActionButtons
+            items={[
+              { key: 'edit', label: '编辑', perm: 'payroll:anchor:edit', onClick: () => openForm(row) },
+              {
+                key: 'delete',
+                label: '删除',
+                perm: 'payroll:anchor:edit',
+                confirmTitle: '删除这条售后退款？',
+                onClick: async () => {
+                  await deleteAncRefundApi(row.id);
+                  message.success('已删除');
+                  actionRef.current?.reload();
+                },
               },
-            },
-          ]}
-        />
-      ),
+            ]}
+          />
+        ),
     },
     ...FIELDS.map((field): ProColumnType<AncRefund> => ({
       title: field.label,
