@@ -99,7 +99,7 @@ public final class AnchorCommissionCalculator {
     }
 
     /**
-     * 品名与选购商品、售后商品名称一致。去掉空白后整名相等才命中。
+     * 单品标准的品名写在选购商品或售后商品名称里即命中。去掉空白后按包含匹配，更长的品名优先。
      */
     public static ProductRule match(String productName, List<ProductRule> rules) {
         if (productName == null || productName.isBlank() || rules == null) {
@@ -109,12 +109,17 @@ public final class AnchorCommissionCalculator {
         if (name.isEmpty()) {
             return null;
         }
+        ProductRule best = null;
+        int bestLength = -1;
         for (ProductRule rule : rules) {
-            if (name.equals(normalizeName(rule.keyword))) {
-                return rule;
+            String keyword = normalizeName(rule.keyword());
+            if (keyword.isEmpty() || !name.contains(keyword) || keyword.length() <= bestLength) {
+                continue;
             }
+            best = rule;
+            bestLength = keyword.length();
         }
-        return null;
+        return best;
     }
 
     public static String normalizeName(String name) {

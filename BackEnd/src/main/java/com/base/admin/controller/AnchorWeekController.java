@@ -6,12 +6,14 @@ import com.base.admin.common.PageResult;
 import com.base.admin.common.Result;
 import com.base.admin.domain.dto.AncFanDTO;
 import com.base.admin.domain.dto.AncFanQueryDTO;
+import com.base.admin.domain.dto.AncLiveQueryDTO;
 import com.base.admin.domain.dto.AncRefundDTO;
 import com.base.admin.domain.dto.AncRefundQueryDTO;
 import com.base.admin.domain.dto.AncScheduleDTO;
 import com.base.admin.domain.dto.AncScheduleQueryDTO;
 import com.base.admin.domain.dto.AncWeekQueryDTO;
 import com.base.admin.domain.vo.AncFanVO;
+import com.base.admin.domain.vo.AncLiveSessionVO;
 import com.base.admin.domain.vo.AncRefundVO;
 import com.base.admin.domain.vo.AncScheduleVO;
 import com.base.admin.domain.vo.AncWeekResultVO;
@@ -84,6 +86,22 @@ public class AnchorWeekController {
     @Log(title = "主播直播排班", businessType = 3)
     public Result<Void> deleteSchedule(@PathVariable Long id) {
         anchorLiveService.deleteSchedule(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "直播详情分页")
+    @PostMapping("/lives/list")
+    @RequiresPermission("payroll:anchor:list")
+    public Result<PageResult<AncLiveSessionVO>> pageLives(@RequestBody(required = false) AncLiveQueryDTO query) {
+        return Result.ok(anchorLiveService.pageLiveSessions(query == null ? new AncLiveQueryDTO() : query));
+    }
+
+    @Operation(summary = "删除直播详情")
+    @DeleteMapping("/lives/{id}")
+    @RequiresPermission("payroll:anchor:edit")
+    @Log(title = "直播详情", businessType = 3)
+    public Result<Void> deleteLive(@PathVariable Long id) {
+        anchorLiveService.deleteLiveSession(id);
         return Result.ok();
     }
 

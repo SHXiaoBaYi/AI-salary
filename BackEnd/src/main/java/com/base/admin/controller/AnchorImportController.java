@@ -56,6 +56,7 @@ public class AnchorImportController {
             case "refund" -> "售后退款导入模板.xlsx";
             case "schedule" -> "直播排班导入模板.xlsx";
             case "fan" -> "新增粉丝导入模板.xlsx";
+            case "live" -> "直播详情导入模板.xlsx";
             case "rate" -> "单品标准导入模板.xlsx";
             default -> "导入模板.xlsx";
         };

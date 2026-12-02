@@ -63,6 +63,7 @@ com\base\admin\domain\vo\AncWeekResultVO$AncWeekBillVO.class
 com\base\admin\service\SysLoginService.class
 com\base\admin\config\ProdReleaseReady.class
 com\base\admin\domain\vo\PayPostVO.class
+com\base\admin\domain\dto\AncLiveQueryDTO.class
 com\base\admin\domain\dto\RoleDTO.class
 com\base\admin\service\PayrollDingTalkPullService.class
 com\base\admin\service\SysMenuService.class
@@ -227,6 +228,7 @@ com\base\admin\controller\PayrollPerformanceController.class
 com\base\admin\domain\dto\PayEmployeeQueryDTO.class
 com\base\admin\domain\vo\AncFanVO.class
 com\base\admin\service\AnchorCommissionPolicy.class
+com\base\admin\service\AnchorImportSupport$LiveRow.class
 com\base\admin\service\PayrollPerformanceService.class
 com\base\admin\config\OpenApiConfig.class
 com\base\admin\domain\dto\ResetPwdDTO.class
@@ -258,6 +260,7 @@ com\base\admin\domain\vo\PayRewardVO.class
 com\base\admin\config\AiSchemaMigrator.class
 com\base\admin\service\AnchorImportSupport$RateRow.class
 com\base\admin\service\PayrollFeeService.class
+com\base\admin\domain\vo\AncLiveSessionVO.class
 com\base\admin\domain\vo\AncAnchorVO.class
 com\base\admin\domain\vo\MenuVO$MenuVOBuilder.class
 com\base\admin\domain\dto\PayDeptDTO.class

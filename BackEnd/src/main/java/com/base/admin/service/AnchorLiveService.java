@@ -2,12 +2,15 @@ package com.base.admin.service;
 
 import com.base.admin.common.PageResult;
 import com.base.admin.domain.dto.AncFanDTO;
+import com.base.admin.domain.dto.AncLiveQueryDTO;
 import com.base.admin.domain.dto.AncFanQueryDTO;
 import com.base.admin.domain.dto.AncRefundDTO;
 import com.base.admin.domain.dto.AncRefundQueryDTO;
 import com.base.admin.domain.dto.AncScheduleDTO;
 import com.base.admin.domain.dto.AncScheduleQueryDTO;
 import com.base.admin.domain.vo.AncFanVO;
+import com.base.admin.domain.vo.AncImportResultVO;
+import com.base.admin.domain.vo.AncLiveSessionVO;
 import com.base.admin.domain.vo.AncRefundVO;
 import com.base.admin.domain.vo.AncScheduleVO;
 import com.base.admin.exception.BusinessException;
@@ -27,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +49,14 @@ public class AnchorLiveService {
         int pageSize = pageSize(query.getPageSize());
         StringBuilder where = new StringBuilder(" WHERE is_active = 1");
         List<Object> args = new ArrayList<>();
+        if (StringUtils.hasText(query.getAfterSaleNo())) {
+            where.append(" AND after_sale_no LIKE ?");
+            args.add("%" + query.getAfterSaleNo().trim() + "%");
+        }
+        if (StringUtils.hasText(query.getOrderNo())) {
+            where.append(" AND order_no LIKE ?");
+            args.add("%" + query.getOrderNo().trim() + "%");
+        }
         if (StringUtils.hasText(query.getSubOrderNo())) {
             where.append(" AND sub_order_no LIKE ?");
             args.add("%" + query.getSubOrderNo().trim() + "%");
@@ -62,13 +74,13 @@ public class AnchorLiveService {
         pageArgs.add(pageSize);
         pageArgs.add((pageNum - 1L) * pageSize);
         List<AncRefundVO> rows = jdbc.query("""
-                SELECT id, after_sale_no, sub_order_no, refund_goods_amount, after_sale_status,
-                       product_name, refund_time, remark
+                SELECT id, after_sale_no, order_no, sub_order_no, product_name, product_id, payable_amount,
+                       freight_amount, ship_status, after_sale_type, refund_goods_amount, refund_freight_amount,
+                       after_sale_status, apply_time, refund_method, after_sale_reason, agree_time,
+                       merchant_refund_time, arrival_time, finish_time, merchant_code, shop_name, refund_time, remark
                 FROM anc_refund
                 """ + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
-                (rs, row) -> mapRefund(rs.getLong("id"), rs.getString("after_sale_no"), rs.getString("sub_order_no"),
-                        rs.getBigDecimal("refund_goods_amount"), rs.getString("after_sale_status"),
-                        rs.getString("product_name"), rs.getTimestamp("refund_time"), rs.getString("remark")),
+                (rs, row) -> mapRefund(rs),
                 pageArgs.toArray());
         return new PageResult<>(total == null ? 0 : total, rows);
     }
@@ -77,25 +89,42 @@ public class AnchorLiveService {
     public void saveRefund(AncRefundDTO dto) {
         String status = dto.getAfterSaleStatus().trim();
         BigDecimal amount = dto.getRefundGoodsAmount().setScale(2, RoundingMode.HALF_UP);
-        Timestamp refundTime = dto.getRefundTime() == null ? null : Timestamp.valueOf(dto.getRefundTime());
+        Timestamp arrival = dto.getArrivalTime() != null ? Timestamp.valueOf(dto.getArrivalTime())
+                : dto.getRefundTime() == null ? null : Timestamp.valueOf(dto.getRefundTime());
         String user = currentUser();
         if (dto.getId() == null) {
             jdbc.update("""
                     INSERT INTO anc_refund
-                      (after_sale_no, sub_order_no, refund_goods_amount, after_sale_status, product_name,
-                       refund_time, remark, create_by, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
-                    """, text(dto.getAfterSaleNo()), dto.getSubOrderNo().trim(), amount, status,
-                    text(dto.getProductName()), refundTime, text(dto.getRemark()), user);
+                      (after_sale_no, order_no, sub_order_no, product_name, product_id, payable_amount, freight_amount,
+                       ship_status, after_sale_type, refund_goods_amount, refund_freight_amount, after_sale_status,
+                       apply_time, refund_method, after_sale_reason, agree_time, merchant_refund_time, arrival_time,
+                       finish_time, merchant_code, shop_name, refund_time, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    """, text(dto.getAfterSaleNo()), text(dto.getOrderNo()), dto.getSubOrderNo().trim(),
+                    text(dto.getProductName()), text(dto.getProductId()), money(dto.getPayableAmount()),
+                    money(dto.getFreightAmount()), text(dto.getShipStatus()), text(dto.getAfterSaleType()), amount,
+                    money(dto.getRefundFreightAmount()), status, stamp(dto.getApplyTime()), text(dto.getRefundMethod()),
+                    text(dto.getAfterSaleReason()), stamp(dto.getAgreeTime()), stamp(dto.getMerchantRefundTime()),
+                    arrival, stamp(dto.getFinishTime()), text(dto.getMerchantCode()), text(dto.getShopName()),
+                    arrival, text(dto.getRemark()), user);
             return;
         }
         int rows = jdbc.update("""
                 UPDATE anc_refund
-                SET after_sale_no = ?, sub_order_no = ?, refund_goods_amount = ?, after_sale_status = ?,
-                    product_name = ?, refund_time = ?, remark = ?, update_by = ?
+                SET after_sale_no = ?, order_no = ?, sub_order_no = ?, product_name = ?, product_id = ?,
+                    payable_amount = ?, freight_amount = ?, ship_status = ?, after_sale_type = ?,
+                    refund_goods_amount = ?, refund_freight_amount = ?, after_sale_status = ?, apply_time = ?,
+                    refund_method = ?, after_sale_reason = ?, agree_time = ?, merchant_refund_time = ?,
+                    arrival_time = ?, finish_time = ?, merchant_code = ?, shop_name = ?, refund_time = ?,
+                    remark = ?, update_by = ?
                 WHERE id = ? AND is_active = 1
-                """, text(dto.getAfterSaleNo()), dto.getSubOrderNo().trim(), amount, status,
-                text(dto.getProductName()), refundTime, text(dto.getRemark()), user, dto.getId());
+                """, text(dto.getAfterSaleNo()), text(dto.getOrderNo()), dto.getSubOrderNo().trim(),
+                text(dto.getProductName()), text(dto.getProductId()), money(dto.getPayableAmount()),
+                money(dto.getFreightAmount()), text(dto.getShipStatus()), text(dto.getAfterSaleType()), amount,
+                money(dto.getRefundFreightAmount()), status, stamp(dto.getApplyTime()), text(dto.getRefundMethod()),
+                text(dto.getAfterSaleReason()), stamp(dto.getAgreeTime()), stamp(dto.getMerchantRefundTime()),
+                arrival, stamp(dto.getFinishTime()), text(dto.getMerchantCode()), text(dto.getShopName()),
+                arrival, text(dto.getRemark()), user, dto.getId());
         if (rows == 0) {
             throw new BusinessException("退款记录不存在");
         }
@@ -187,6 +216,7 @@ public class AnchorLiveService {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
                     """, anchor.id(), channel, start, end, dto.getSummaryFanCount(), dto.getConfirmedFanCount(),
                     text(dto.getRemark()), user);
+            relinkLiveSessions(null);
             return;
         }
         int rows = jdbc.update("""
@@ -199,6 +229,7 @@ public class AnchorLiveService {
         if (rows == 0) {
             throw new BusinessException("排班不存在");
         }
+        relinkLiveSessions(null);
     }
 
     @Transactional
@@ -208,6 +239,134 @@ public class AnchorLiveService {
                 """, currentUser(), id);
         if (rows == 0) {
             throw new BusinessException("排班不存在");
+        }
+        relinkLiveSessions(null);
+    }
+
+    /** 直播详情的开播时间落在排班内，就挂上这场排班的主播，并把新增粉丝数写回排班。 */
+    @Transactional
+    public void relinkLiveSessions(AncImportResultVO result) {
+        List<AnchorWeekCalculator.Session> schedules = jdbc.query("""
+                SELECT id, anchor_id, channel_code, live_start, live_end
+                FROM anc_schedule WHERE is_active = 1
+                """, (rs, row) -> new AnchorWeekCalculator.Session(
+                rs.getLong("id"), rs.getLong("anchor_id"), rs.getString("channel_code"),
+                rs.getTimestamp("live_start").toLocalDateTime(),
+                rs.getTimestamp("live_end").toLocalDateTime(), null, null));
+        Set<Long> affected = new HashSet<>();
+        jdbc.query("""
+                SELECT DISTINCT schedule_id FROM anc_live_session
+                WHERE is_active = 1 AND schedule_id > 0
+                """, rs -> {
+            affected.add(rs.getLong("schedule_id"));
+        });
+        List<long[]> lives = new ArrayList<>();
+        List<String> accounts = new ArrayList<>();
+        List<LocalDateTime> starts = new ArrayList<>();
+        jdbc.query("""
+                SELECT id, account_name, live_start FROM anc_live_session WHERE is_active = 1
+                """, rs -> {
+            lives.add(new long[]{rs.getLong("id"), 0L});
+            accounts.add(rs.getString("account_name"));
+            Timestamp start = rs.getTimestamp("live_start");
+            starts.add(start == null ? null : start.toLocalDateTime());
+        });
+        int linked = 0;
+        int open = 0;
+        for (int i = 0; i < lives.size(); i++) {
+            AnchorWeekCalculator.Session best = AnchorWeekCalculator.matchSession(
+                    starts.get(i), AnchorImportSupport.channelCode(accounts.get(i)), schedules);
+            long scheduleId = best == null ? 0L : best.id();
+            long anchorId = best == null ? 0L : best.anchorId();
+            String channel = best == null ? "" : best.channelCode();
+            jdbc.update("""
+                    UPDATE anc_live_session
+                    SET schedule_id = ?, anchor_id = ?, channel_code = ?
+                    WHERE id = ? AND is_active = 1
+                    """, scheduleId, anchorId, channel == null ? "" : channel, lives.get(i)[0]);
+            if (scheduleId > 0) {
+                linked++;
+                affected.add(scheduleId);
+            } else {
+                open++;
+            }
+        }
+        for (Long scheduleId : affected) {
+            Integer sum = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(new_fan_count), 0) FROM anc_live_session
+                    WHERE is_active = 1 AND schedule_id = ?
+                    """, Integer.class, scheduleId);
+            jdbc.update("""
+                    UPDATE anc_schedule SET summary_fan_count = ? WHERE id = ? AND is_active = 1
+                    """, sum == null ? 0 : sum, scheduleId);
+        }
+        if (result != null && !lives.isEmpty()) {
+            result.note("按开播时间对上排班 " + linked + " 场，新增粉丝数写进了对应排班");
+            if (open > 0) {
+                result.note(open + " 场开播时间对不上排班，还没有主播");
+            }
+        }
+    }
+
+    public PageResult<AncLiveSessionVO> pageLiveSessions(AncLiveQueryDTO query) {
+        int pageNum = pageNum(query.getPageNum());
+        int pageSize = pageSize(query.getPageSize());
+        StringBuilder where = new StringBuilder(" WHERE s.is_active = 1");
+        List<Object> args = new ArrayList<>();
+        if (StringUtils.hasText(query.getAccountName())) {
+            where.append(" AND s.account_name LIKE ?");
+            args.add("%" + query.getAccountName().trim() + "%");
+        }
+        if (StringUtils.hasText(query.getAnchorName())) {
+            where.append(" AND a.anchor_name LIKE ?");
+            args.add("%" + query.getAnchorName().trim() + "%");
+        }
+        LocalDateTime from = parseTime(query.getLiveStartFrom(), false);
+        LocalDateTime to = parseTime(query.getLiveStartTo(), true);
+        if (from != null) {
+            where.append(" AND s.live_start >= ?");
+            args.add(Timestamp.valueOf(from));
+        }
+        if (to != null) {
+            where.append(" AND s.live_start <= ?");
+            args.add(Timestamp.valueOf(to));
+        }
+        String fromSql = """
+                FROM anc_live_session s
+                LEFT JOIN anc_anchor a ON a.id = s.anchor_id AND a.is_active = 1
+                LEFT JOIN anc_schedule sch ON sch.id = s.schedule_id AND sch.is_active = 1
+                """;
+        Long total = jdbc.queryForObject("SELECT COUNT(1) " + fromSql + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(pageSize);
+        pageArgs.add((pageNum - 1L) * pageSize);
+        List<AncLiveSessionVO> rows = jdbc.query("""
+                SELECT s.id, s.account_name, s.douyin_no, s.live_start, s.live_end, s.duration_minutes,
+                       s.exposure_users, s.watch_users, s.peak_online, s.avg_online, s.avg_watch_minutes,
+                       s.comment_count, s.new_group_count, s.new_fan_count, s.schedule_id, s.anchor_id,
+                       a.anchor_name, s.channel_code, sch.live_start AS schedule_start, sch.live_end AS schedule_end
+                """ + fromSql + where + " ORDER BY s.live_start DESC, s.id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> mapLive(rs), pageArgs.toArray());
+        return new PageResult<>(total == null ? 0 : total, rows);
+    }
+
+    @Transactional
+    public void deleteLiveSession(Long id) {
+        Long scheduleId = oneSchedule(id);
+        int rows = jdbc.update("""
+                UPDATE anc_live_session SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
+                """, currentUser(), id);
+        if (rows == 0) {
+            throw new BusinessException("直播详情不存在");
+        }
+        if (scheduleId != null && scheduleId > 0) {
+            Integer sum = jdbc.queryForObject("""
+                    SELECT COALESCE(SUM(new_fan_count), 0) FROM anc_live_session
+                    WHERE is_active = 1 AND schedule_id = ?
+                    """, Integer.class, scheduleId);
+            jdbc.update("""
+                    UPDATE anc_schedule SET summary_fan_count = ? WHERE id = ? AND is_active = 1
+                    """, sum == null ? 0 : sum, scheduleId);
         }
     }
 
@@ -297,8 +456,24 @@ public class AnchorLiveService {
                 }
             }, args.toArray());
         }
+        Map<Long, Integer> liveFans = new HashMap<>();
+        List<Long> ids = rows.stream().map(AncScheduleVO::getId).filter(item -> item != null).toList();
+        if (!ids.isEmpty()) {
+            String marks = String.join(",", ids.stream().map(item -> "?").toList());
+            jdbc.query("""
+                    SELECT schedule_id, SUM(new_fan_count) AS cnt
+                    FROM anc_live_session
+                    WHERE is_active = 1 AND schedule_id IN (""" + marks + """
+                    )
+                    GROUP BY schedule_id
+                    """, rs -> {
+                liveFans.put(rs.getLong("schedule_id"), rs.getInt("cnt"));
+            }, ids.toArray());
+        }
         for (AncScheduleVO row : rows) {
-            int count = row.getLiveStart() == null ? 0 : raw.getOrDefault(row.getLiveStart(), 0);
+            int count = liveFans.containsKey(row.getId())
+                    ? liveFans.get(row.getId())
+                    : row.getLiveStart() == null ? 0 : raw.getOrDefault(row.getLiveStart(), 0);
             row.setRawFanCount(count);
             row.setFanMismatch(row.getSummaryFanCount() != null && row.getSummaryFanCount() != count);
         }
@@ -315,19 +490,81 @@ public class AnchorLiveService {
         return rows.get(0);
     }
 
-    private static AncRefundVO mapRefund(long id, String afterSaleNo, String subOrderNo, BigDecimal amount,
-                                          String status, String productName, Timestamp refundTime, String remark) {
+    private static AncRefundVO mapRefund(java.sql.ResultSet rs) throws java.sql.SQLException {
         AncRefundVO vo = new AncRefundVO();
-        vo.setId(id);
-        vo.setAfterSaleNo(afterSaleNo);
-        vo.setSubOrderNo(subOrderNo);
-        vo.setRefundGoodsAmount(amount);
-        vo.setAfterSaleStatus(status);
-        vo.setAgreed(AnchorWeekCalculator.agreedRefund(status));
-        vo.setProductName(productName);
-        vo.setRefundTime(refundTime == null ? null : refundTime.toLocalDateTime());
-        vo.setRemark(remark);
+        vo.setId(rs.getLong("id"));
+        vo.setAfterSaleNo(rs.getString("after_sale_no"));
+        vo.setOrderNo(rs.getString("order_no"));
+        vo.setSubOrderNo(rs.getString("sub_order_no"));
+        vo.setProductName(rs.getString("product_name"));
+        vo.setProductId(rs.getString("product_id"));
+        vo.setPayableAmount(rs.getBigDecimal("payable_amount"));
+        vo.setFreightAmount(rs.getBigDecimal("freight_amount"));
+        vo.setShipStatus(rs.getString("ship_status"));
+        vo.setAfterSaleType(rs.getString("after_sale_type"));
+        vo.setRefundGoodsAmount(rs.getBigDecimal("refund_goods_amount"));
+        vo.setRefundFreightAmount(rs.getBigDecimal("refund_freight_amount"));
+        vo.setAfterSaleStatus(rs.getString("after_sale_status"));
+        vo.setAgreed(AnchorWeekCalculator.agreedRefund(vo.getAfterSaleStatus()));
+        vo.setApplyTime(time(rs.getTimestamp("apply_time")));
+        vo.setRefundMethod(rs.getString("refund_method"));
+        vo.setAfterSaleReason(rs.getString("after_sale_reason"));
+        vo.setAgreeTime(time(rs.getTimestamp("agree_time")));
+        vo.setMerchantRefundTime(time(rs.getTimestamp("merchant_refund_time")));
+        vo.setArrivalTime(time(rs.getTimestamp("arrival_time")));
+        vo.setFinishTime(time(rs.getTimestamp("finish_time")));
+        vo.setMerchantCode(rs.getString("merchant_code"));
+        vo.setShopName(rs.getString("shop_name"));
+        vo.setRefundTime(time(rs.getTimestamp("refund_time")));
+        vo.setRemark(rs.getString("remark"));
         return vo;
+    }
+
+    private static java.time.LocalDateTime time(Timestamp value) {
+        return value == null ? null : value.toLocalDateTime();
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static Timestamp stamp(java.time.LocalDateTime value) {
+        return value == null ? null : Timestamp.valueOf(value);
+    }
+
+    private static AncLiveSessionVO mapLive(java.sql.ResultSet rs) throws java.sql.SQLException {
+        AncLiveSessionVO vo = new AncLiveSessionVO();
+        vo.setId(rs.getLong("id"));
+        vo.setAccountName(rs.getString("account_name"));
+        vo.setDouyinNo(rs.getString("douyin_no"));
+        vo.setLiveStart(time(rs.getTimestamp("live_start")));
+        vo.setLiveEnd(time(rs.getTimestamp("live_end")));
+        vo.setDurationMinutes(number(rs.getObject("duration_minutes")));
+        vo.setExposureUsers(number(rs.getObject("exposure_users")));
+        vo.setWatchUsers(number(rs.getObject("watch_users")));
+        vo.setPeakOnline(number(rs.getObject("peak_online")));
+        vo.setAvgOnline(number(rs.getObject("avg_online")));
+        vo.setAvgWatchMinutes(rs.getBigDecimal("avg_watch_minutes"));
+        vo.setCommentCount(number(rs.getObject("comment_count")));
+        vo.setNewGroupCount(number(rs.getObject("new_group_count")));
+        vo.setNewFanCount(rs.getInt("new_fan_count"));
+        long scheduleId = rs.getLong("schedule_id");
+        vo.setScheduleId(scheduleId);
+        vo.setAnchorId(rs.getLong("anchor_id"));
+        vo.setAnchorName(rs.getString("anchor_name"));
+        vo.setChannelCode(rs.getString("channel_code"));
+        vo.setChannelLabel(AnchorRosterService.channelLabel(vo.getChannelCode()));
+        vo.setScheduleStart(time(rs.getTimestamp("schedule_start")));
+        vo.setScheduleEnd(time(rs.getTimestamp("schedule_end")));
+        vo.setLinked(scheduleId > 0 && vo.getAnchorName() != null);
+        return vo;
+    }
+
+    private Long oneSchedule(Long id) {
+        List<Long> rows = jdbc.query("""
+                SELECT schedule_id FROM anc_live_session WHERE id = ? AND is_active = 1
+                """, (rs, row) -> rs.getLong(1), id);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     private static AncFanVO mapFan(long id, String douyinNo, String nickname, Timestamp liveStart, String remark) {

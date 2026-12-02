@@ -7,7 +7,13 @@ import lombok.Data;
 @Schema(description = "售后退款查询")
 public class AncRefundQueryDTO {
 
-    @Schema(description = "售后商品单号")
+    @Schema(description = "售后单号")
+    private String afterSaleNo;
+
+    @Schema(description = "订单号")
+    private String orderNo;
+
+    @Schema(description = "商品单号")
     private String subOrderNo;
 
     @Schema(description = "售后状态")

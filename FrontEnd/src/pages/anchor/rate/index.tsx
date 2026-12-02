@@ -213,7 +213,7 @@ const AnchorRatePage = memo(function AnchorRatePage() {
             name='productName'
             label='品名'
             rules={[{ required: true, message: '请填写品名' }]}
-            extra='与销售明细的选购商品、售后退款的商品名称一致，去掉空格后整名相等才命中。'
+            extra='标准品名写在选购商品或售后商品名称里就命中，更长的品名优先。'
           >
             <Input maxLength={200} />
           </Form.Item>

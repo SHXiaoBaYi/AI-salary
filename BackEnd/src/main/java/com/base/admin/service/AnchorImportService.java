@@ -2,8 +2,11 @@ package com.base.admin.service;
 
 import com.base.admin.domain.vo.AncImportResultVO;
 import com.base.admin.exception.BusinessException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.base.admin.service.AnchorImportSupport.FanRead;
 import com.base.admin.service.AnchorImportSupport.FanRow;
+import com.base.admin.service.AnchorImportSupport.LiveRow;
 import com.base.admin.service.AnchorImportSupport.HostRow;
 import com.base.admin.service.AnchorImportSupport.RateRead;
 import com.base.admin.service.AnchorImportSupport.RateRow;
@@ -22,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -33,8 +37,20 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AnchorImportService {
 
+    private static final String SCHEDULE_IMAGE_PROMPT = """
+            这是一张主播排班表截图。只输出 JSON，不要解释。
+            格式：{"year":2026,"dates":["11月21日"],"rows":[{"time":"12:00-14:00","shop":"旗舰店","names":["马雪琴"]}]}
+            dates 按表头从左到右，不要写星期。
+            rows 只保留带时间段和店铺的行。全天培训、试播半小时、试播两小时不要。
+            names 与 dates 一一对应，空格子用空字符串。时间保留原样。店铺只写旗舰店或小时达。
+            year 从表标题读取，没有就填 0。
+            """;
+
     private final JdbcTemplate jdbc;
     private final AnchorCommissionService anchorCommissionService;
+    private final AiChatService aiChatService;
+    private final ObjectMapper objectMapper;
+    private final AnchorLiveService anchorLiveService;
 
     public byte[] template(String type) {
         try {
@@ -47,13 +63,16 @@ public class AnchorImportService {
     @Transactional
     public AncImportResultVO importFile(String type, MultipartFile file, String channelCode) {
         if (file == null || file.isEmpty()) {
-            throw new BusinessException("请选择 Excel 文件");
+            throw new BusinessException("请选择文件");
         }
         String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        String channel = AnchorImportSupport.channelCode(channelCode);
+        if ("schedule".equals(type) && isImage(name)) {
+            return importScheduleImage(file, channel);
+        }
         if (!name.endsWith(".xlsx")) {
             throw new BusinessException("请上传 xlsx 文件");
         }
-        String channel = AnchorImportSupport.channelCode(channelCode);
         if ("sale".equals(type) && channel.isBlank()) {
             throw new BusinessException("导入销售明细要先选择渠道");
         }
@@ -65,6 +84,7 @@ public class AnchorImportService {
                 case "refund" -> importRefunds(wb, result);
                 case "schedule" -> importSchedules(wb, channel, result);
                 case "fan" -> importFans(wb, channel, result);
+                case "live" -> importLive(wb, result);
                 case "rate" -> importRates(wb, result);
                 default -> throw new BusinessException("没有这种导入");
             }
@@ -105,14 +125,12 @@ public class AnchorImportService {
         List<String> errors = new ArrayList<>();
         List<SaleRow> rows = AnchorImportSupport.readSales(wb, channel, errors);
         errors.forEach(result::error);
-        List<String> names = new ArrayList<>();
         Map<String, Long> anchors = new HashMap<>();
         for (SaleRow row : rows) {
             if (row.channelCode() == null || row.channelCode().isBlank()) {
                 result.error("子订单 " + row.subOrderNo() + " 没有渠道");
                 continue;
             }
-            names.add(row.productName());
             long anchorId = 0;
             if (AnchorImportSupport.personName(row.anchorName())) {
                 anchorId = ensureAnchor(row.anchorName(), anchors);
@@ -151,7 +169,6 @@ public class AnchorImportService {
                 result.setUpdated(result.getUpdated() + 1);
             }
         }
-        result.setProducts(anchorCommissionService.ensureProductNames(names));
         noteAnchors(anchors, result);
     }
 
@@ -159,44 +176,96 @@ public class AnchorImportService {
         List<String> errors = new ArrayList<>();
         List<RefundRow> rows = AnchorImportSupport.readRefunds(wb, errors);
         errors.forEach(result::error);
-        List<String> names = new ArrayList<>();
         for (RefundRow row : rows) {
-            if (StringUtils.hasText(row.productName())) {
-                names.add(row.productName());
-            }
-            Timestamp time = row.refundTime() == null ? null : Timestamp.valueOf(row.refundTime());
+            Timestamp arrival = stamp(row.arrivalTime());
             Long id = row.afterSaleNo().isBlank()
                     ? oneLong("SELECT id FROM anc_refund WHERE is_active = 1 AND sub_order_no = ? LIMIT 1", row.subOrderNo())
                     : oneLong("""
                     SELECT id FROM anc_refund WHERE is_active = 1 AND after_sale_no = ? AND sub_order_no = ? LIMIT 1
                     """, row.afterSaleNo(), row.subOrderNo());
             BigDecimal amount = scale(row.amount(), 2);
+            BigDecimal payable = scale(row.payable(), 2);
+            BigDecimal freight = scale(row.freight(), 2);
+            BigDecimal refundFreight = scale(row.refundFreight(), 2);
             if (id == null) {
                 jdbc.update("""
                         INSERT INTO anc_refund
-                          (after_sale_no, sub_order_no, refund_goods_amount, after_sale_status, product_name, refund_time,
-                           remark, create_by, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
-                        """, trim(row.afterSaleNo(), 40), row.subOrderNo(), amount, trim(row.status(), 64),
-                        trim(row.productName(), 200), time, trim(row.remark(), 500), user());
+                          (after_sale_no, order_no, sub_order_no, product_name, product_id, payable_amount, freight_amount,
+                           ship_status, after_sale_type, refund_goods_amount, refund_freight_amount, after_sale_status,
+                           apply_time, refund_method, after_sale_reason, agree_time, merchant_refund_time, arrival_time,
+                           finish_time, merchant_code, shop_name, refund_time, remark, create_by, is_active)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                        """, trim(row.afterSaleNo(), 40), trim(row.orderNo(), 40), row.subOrderNo(),
+                        trim(row.productName(), 200), trim(row.productId(), 40), payable, freight,
+                        trim(row.shipStatus(), 32), trim(row.afterSaleType(), 32), amount, refundFreight,
+                        trim(row.status(), 64), stamp(row.applyTime()), trim(row.refundMethod(), 32),
+                        trim(row.reason(), 200), stamp(row.agreeTime()), stamp(row.merchantRefundTime()), arrival,
+                        stamp(row.finishTime()), trim(row.merchantCode(), 40), trim(row.shopName(), 80),
+                        arrival, trim(row.remark(), 500), user());
                 result.setInserted(result.getInserted() + 1);
             } else {
                 jdbc.update("""
                         UPDATE anc_refund
-                        SET refund_goods_amount = ?, after_sale_status = ?, product_name = ?, refund_time = ?,
-                            remark = ?, update_by = ?
+                        SET order_no = ?, product_name = ?, product_id = ?, payable_amount = ?, freight_amount = ?,
+                            ship_status = ?, after_sale_type = ?, refund_goods_amount = ?, refund_freight_amount = ?,
+                            after_sale_status = ?, apply_time = ?, refund_method = ?, after_sale_reason = ?,
+                            agree_time = ?, merchant_refund_time = ?, arrival_time = ?, finish_time = ?,
+                            merchant_code = ?, shop_name = ?, refund_time = ?, remark = ?, update_by = ?
                         WHERE id = ? AND is_active = 1
-                        """, amount, trim(row.status(), 64), trim(row.productName(), 200), time,
-                        trim(row.remark(), 500), user(), id);
+                        """, trim(row.orderNo(), 40), trim(row.productName(), 200), trim(row.productId(), 40),
+                        payable, freight, trim(row.shipStatus(), 32), trim(row.afterSaleType(), 32), amount, refundFreight,
+                        trim(row.status(), 64), stamp(row.applyTime()), trim(row.refundMethod(), 32),
+                        trim(row.reason(), 200), stamp(row.agreeTime()), stamp(row.merchantRefundTime()), arrival,
+                        stamp(row.finishTime()), trim(row.merchantCode(), 40), trim(row.shopName(), 80),
+                        arrival, trim(row.remark(), 500), user(), id);
                 result.setUpdated(result.getUpdated() + 1);
             }
         }
-        result.setProducts(anchorCommissionService.ensureProductNames(names));
     }
 
     private void importSchedules(Workbook wb, String channel, AncImportResultVO result) {
         List<String> errors = new ArrayList<>();
         saveSchedules(AnchorImportSupport.readSchedules(wb, channel, errors), errors, result);
+        anchorLiveService.relinkLiveSessions(result);
+    }
+
+    private void importLive(Workbook wb, AncImportResultVO result) {
+        List<String> errors = new ArrayList<>();
+        List<LiveRow> rows = AnchorImportSupport.readLiveSessions(wb, errors);
+        errors.forEach(result::error);
+        for (LiveRow row : rows) {
+            Timestamp start = Timestamp.valueOf(row.start());
+            Timestamp end = row.end() == null ? null : Timestamp.valueOf(row.end());
+            Long id = oneLong("""
+                    SELECT id FROM anc_live_session
+                    WHERE is_active = 1 AND douyin_no = ? AND live_start = ? LIMIT 1
+                    """, row.douyinNo(), start);
+            if (id == null) {
+                jdbc.update("""
+                        INSERT INTO anc_live_session
+                          (account_name, douyin_no, live_start, live_end, duration_minutes, exposure_users, exposure_count,
+                           watch_users, watch_count, peak_online, avg_online, avg_watch_minutes, comment_count,
+                           new_group_count, new_fan_count, remark, create_by, is_active)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 1)
+                        """, trim(row.accountName(), 80), trim(row.douyinNo(), 40), start, end, row.durationMinutes(),
+                        row.exposureUsers(), row.exposureCount(), row.watchUsers(), row.watchCount(), row.peakOnline(),
+                        row.avgOnline(), row.avgWatchMinutes(), row.commentCount(), row.newGroupCount(),
+                        row.newFanCount(), user());
+                result.setInserted(result.getInserted() + 1);
+            } else {
+                jdbc.update("""
+                        UPDATE anc_live_session
+                        SET account_name = ?, live_end = ?, duration_minutes = ?, exposure_users = ?, exposure_count = ?,
+                            watch_users = ?, watch_count = ?, peak_online = ?, avg_online = ?, avg_watch_minutes = ?,
+                            comment_count = ?, new_group_count = ?, new_fan_count = ?, update_by = ?
+                        WHERE id = ? AND is_active = 1
+                        """, trim(row.accountName(), 80), end, row.durationMinutes(), row.exposureUsers(),
+                        row.exposureCount(), row.watchUsers(), row.watchCount(), row.peakOnline(), row.avgOnline(),
+                        row.avgWatchMinutes(), row.commentCount(), row.newGroupCount(), row.newFanCount(), user(), id);
+                result.setUpdated(result.getUpdated() + 1);
+            }
+        }
+        anchorLiveService.relinkLiveSessions(result);
     }
 
     private void importFans(Workbook wb, String channel, AncImportResultVO result) {
@@ -352,6 +421,61 @@ public class AnchorImportService {
     private static String trim(String value, int max) {
         String text = value == null ? "" : value.trim();
         return text.length() <= max ? text : text.substring(0, max);
+    }
+
+    private AncImportResultVO importScheduleImage(MultipartFile file, String channel) {
+        byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (Exception ex) {
+            throw new BusinessException("图片读不出来");
+        }
+        String mime = file.getContentType();
+        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase();
+        if (!StringUtils.hasText(mime) || !mime.startsWith("image/")) {
+            mime = filename.endsWith(".png") ? "image/png" : filename.endsWith(".webp") ? "image/webp" : "image/jpeg";
+        }
+        String raw = aiChatService.askAboutImage(bytes, mime, SCHEDULE_IMAGE_PROMPT);
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(AnchorImportSupport.jsonObject(raw));
+        } catch (Exception ex) {
+            throw new BusinessException("排班截图没有识别成表格，请改传同样版式的 Excel");
+        }
+        if (root == null || !root.has("rows")) {
+            throw new BusinessException("排班截图没有识别成表格，请改传同样版式的 Excel");
+        }
+        int year = root.path("year").asInt(0);
+        String title = year > 2000 ? "主播排班表（" + year + "）" : "主播排班表";
+        List<String> dates = new ArrayList<>();
+        root.path("dates").forEach(item -> dates.add(item.asText("")));
+        List<List<String>> body = new ArrayList<>();
+        root.path("rows").forEach(item -> {
+            List<String> cells = new ArrayList<>();
+            cells.add(item.path("time").asText(""));
+            cells.add(item.path("shop").asText(""));
+            item.path("names").forEach(name -> cells.add(name.asText("")));
+            body.add(cells);
+        });
+        AncImportResultVO result = new AncImportResultVO();
+        List<String> errors = new ArrayList<>();
+        try (Workbook wb = AnchorImportSupport.scheduleGrid(title, dates, body)) {
+            saveSchedules(AnchorImportSupport.readSchedules(wb, channel, errors), errors, result);
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessException("排班截图没有识别成表格，请改传同样版式的 Excel");
+        }
+        result.note("排班来自截图，请核对主播、店铺和时间");
+        return result;
+    }
+
+    private static boolean isImage(String name) {
+        return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".webp");
+    }
+
+    private static Timestamp stamp(LocalDateTime time) {
+        return time == null ? null : Timestamp.valueOf(time);
     }
 
     private static String user() {

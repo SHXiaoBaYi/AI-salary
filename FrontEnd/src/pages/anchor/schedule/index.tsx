@@ -132,7 +132,7 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
     { title: '开播', dataIndex: 'liveStart', width: 170, search: false },
     { title: '下播', dataIndex: 'liveEnd', width: 170, search: false },
     {
-      title: '粉丝明细',
+      title: '场次粉丝',
       dataIndex: 'rawFanCount',
       width: 100,
       search: false,
@@ -174,6 +174,7 @@ const AnchorSchedulePage = memo(function AnchorSchedulePage() {
             key='import'
             kind='schedule'
             needChannel
+            acceptImages
             onDone={() => actionRef.current?.reload()}
           />,
           <PermissionButton

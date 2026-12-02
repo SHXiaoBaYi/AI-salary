@@ -786,11 +786,27 @@ export function previewAncCommissionApi(data: {
 export type AncRefund = {
   id: number;
   afterSaleNo?: string;
+  orderNo?: string;
   subOrderNo: string;
+  productName?: string;
+  productId?: string;
+  payableAmount?: number;
+  freightAmount?: number;
+  shipStatus?: string;
+  afterSaleType?: string;
   refundGoodsAmount: number;
+  refundFreightAmount?: number;
   afterSaleStatus: string;
   agreed?: boolean;
-  productName?: string;
+  applyTime?: string | null;
+  refundMethod?: string;
+  afterSaleReason?: string;
+  agreeTime?: string | null;
+  merchantRefundTime?: string | null;
+  arrivalTime?: string | null;
+  finishTime?: string | null;
+  merchantCode?: string;
+  shopName?: string;
   refundTime?: string | null;
   remark?: string;
 };
@@ -862,6 +878,8 @@ export type AncWeekResult = {
 };
 
 export function pageAncRefundsApi(params: {
+  afterSaleNo?: string;
+  orderNo?: string;
   subOrderNo?: string;
   afterSaleStatus?: string;
   productName?: string;
@@ -914,6 +932,46 @@ export function saveAncFanApi(data: Partial<AncFan>) {
 
 export function deleteAncFanApi(id: number) {
   return request.delete(`/payroll/anchor/fans/${id}`);
+}
+
+export type AncLiveSession = {
+  id: number;
+  accountName?: string;
+  douyinNo?: string;
+  liveStart?: string;
+  liveEnd?: string;
+  durationMinutes?: number | null;
+  exposureUsers?: number | null;
+  watchUsers?: number | null;
+  peakOnline?: number | null;
+  avgOnline?: number | null;
+  avgWatchMinutes?: number | null;
+  commentCount?: number | null;
+  newGroupCount?: number | null;
+  newFanCount?: number;
+  scheduleId?: number;
+  anchorId?: number;
+  anchorName?: string;
+  channelCode?: string;
+  channelLabel?: string;
+  scheduleStart?: string | null;
+  scheduleEnd?: string | null;
+  linked?: boolean;
+};
+
+export function pageAncLivesApi(params: {
+  accountName?: string;
+  anchorName?: string;
+  liveStartFrom?: string;
+  liveStartTo?: string;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request.post<unknown, PageResult<AncLiveSession>>('/payroll/anchor/lives/list', params);
+}
+
+export function deleteAncLiveApi(id: number) {
+  return request.delete(`/payroll/anchor/lives/${id}`);
 }
 
 export function listAncWeeksApi(data: { weekDate?: string; channelCode?: string }) {

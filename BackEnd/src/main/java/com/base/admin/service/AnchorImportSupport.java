@@ -11,6 +11,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -33,6 +34,26 @@ public final class AnchorImportSupport {
 
     private static final Pattern SHIFT = Pattern.compile(
             "(\\d{1,2})\\s*[:：]\\s*(\\d{2})\\s*[-~～到至]+\\s*(\\d{1,2})\\s*[:：]\\s*(\\d{2})");
+    private static final Pattern YEAR = Pattern.compile("(20\\d{2})");
+    private static final Pattern MONTH_DAY = Pattern.compile("(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*日?");
+    private static final String[] REFUND_HEADERS = {
+            "售后单号", "订单号", "商品单号", "商品名称", "商品ID", "应付金额（元）", "商品运费（元）",
+            "商品发货状态", "售后类型", "退商品金额（元）", "退运费金额（元）", "售后状态", "售后申请时间",
+            "退款方式", "售后原因", "同意售后申请时间", "商家退款时间", "用户到账时间", "售后完结时间",
+            "商家编码", "门店名称", "售后备注"
+    };
+    private static final String[] SALE_HEADERS = {
+            "主订单编号", "子订单编号", "选购商品", "商品规格", "商品数量", "商品ID", "商家编码", "商品单价",
+            "订单应付金额", "运费", "优惠总金额", "平台优惠", "商家优惠", "达人优惠", "商家改价", "支付优惠",
+            "红包抵扣", "支付方式", "手续费", "省", "市", "区", "街道", "是否修改过地址", "地址修改时段",
+            "买家留言", "订单提交时间", "旗帜颜色", "商家备注", "订单完成时间", "支付完成时间", "APP渠道",
+            "流量来源", "订单状态", "承诺发货时间", "订单类型", "鲁班落地页ID", "达人ID", "达人昵称",
+            "所属门店ID", "售后状态", "取消原因", "预约发货时间", "仓库ID", "仓库名称", "是否安心购",
+            "广告渠道", "流量类型", "流量体裁", "流量渠道", "发货主体", "发货主体明细", "发货时间",
+            "降价类优惠", "平台实际承担优惠金额", "商家实际承担优惠金额", "达人实际承担优惠金额",
+            "预计送达时间", "是否平台仓自流转", "车型", "商品69码", "发货SN码", "发货IMEI码1", "发货IMEI码2",
+            "预约送达时间", "建议发货时间（起）", "建议发货时间（止）", "物流SN码", "物流IMEI码1", "物流IMEI码2"
+    };
     private static final DateTimeFormatter OUT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Set<String> SKIP_NAMES = Set.of(
             "合计", "总计", "主播", "时间", "店铺", "渠道", "试播半小时", "试播两小时", "全天培训", "备注");
@@ -49,8 +70,12 @@ public final class AnchorImportSupport {
                           String trafficType, String shopName, String channelCode, String anchorName) {
     }
 
-    public record RefundRow(String afterSaleNo, String subOrderNo, String productName, BigDecimal amount,
-                            String status, LocalDateTime refundTime, String remark) {
+    public record RefundRow(String afterSaleNo, String orderNo, String subOrderNo, String productName,
+                            String productId, BigDecimal payable, BigDecimal freight, String shipStatus,
+                            String afterSaleType, BigDecimal amount, BigDecimal refundFreight, String status,
+                            LocalDateTime applyTime, String refundMethod, String reason, LocalDateTime agreeTime,
+                            LocalDateTime merchantRefundTime, LocalDateTime arrivalTime, LocalDateTime finishTime,
+                            String merchantCode, String shopName, String remark) {
     }
 
     public record ScheduleRow(LocalDateTime start, LocalDateTime end, String channelCode, String anchorName,
@@ -58,6 +83,12 @@ public final class AnchorImportSupport {
     }
 
     public record FanRow(String douyinNo, String nickname, LocalDateTime liveStart) {
+    }
+
+    public record LiveRow(String accountName, String douyinNo, LocalDateTime start, LocalDateTime end,
+                          Integer durationMinutes, Integer exposureUsers, Integer exposureCount,
+                          Integer watchUsers, Integer watchCount, Integer peakOnline, Integer avgOnline,
+                          BigDecimal avgWatchMinutes, Integer commentCount, Integer newGroupCount, int newFanCount) {
     }
 
     public record RateRow(String name, String category, BigDecimal grams, BigDecimal amount, String unit,
@@ -74,19 +105,17 @@ public final class AnchorImportSupport {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             switch (type) {
                 case "host" -> sheet(wb, "主播", "主播姓名", "手机", "备注");
-                case "sale" -> sheet(wb, "销售明细",
-                        "主订单编号", "子订单编号", "选购商品", "商品规格", "商品数量", "商品单价",
-                        "订单应付金额", "运费", "支付完成时间", "订单状态", "达人ID", "达人昵称",
-                        "售后状态", "流量体裁", "门店名称");
-                case "refund" -> sheet(wb, "售后单",
-                        "售后单号", "订单号", "商品单号", "商品名称", "退商品金额（元）", "售后状态",
-                        "售后申请时间", "售后原因");
-                case "schedule" -> sheet(wb, "排班",
-                        "日期", "开播时间", "下播时间", "店铺", "主播", "新增粉丝数", "备注");
+                case "sale" -> saleSheet(wb);
+                case "refund" -> sheet(wb, "售后单", REFUND_HEADERS);
+                case "schedule" -> scheduleSheet(wb);
                 case "fan" -> {
                     sheet(wb, "直播粉丝", "主播", "店铺", "直播开始时间", "直播结束时间", "新增粉丝数");
                     sheet(wb, "粉丝明细", "粉丝抖音号", "粉丝昵称", "直播开始时间");
                 }
+                case "live" -> sheet(wb, "粉丝数",
+                        "主播昵称", "主播抖音号", "直播开始时间", "直播结束时间", "直播时长(分钟)",
+                        "直播间曝光人数", "直播间曝光次数", "直播间观看人数", "直播间观看次数",
+                        "最高在线人数", "平均在线人数", "人均观看时长(分钟)", "评论次数", "新加直播团人数", "新增粉丝数");
                 case "rate" -> sheet(wb, "单品标准",
                         "品名", "商品类别", "单件克重", "提成标准", "提成单位", "是否计提", "备注");
                 default -> throw new IllegalArgumentException("未知模板");
@@ -226,22 +255,29 @@ public final class AnchorImportSupport {
                 errors.add(sheet.getSheetName() + " 第 " + (i + 1) + " 行没有商品单号");
                 continue;
             }
-            String status = cell(row, found.cols.get("afterStatus"), fmt);
-            if (status.isBlank()) {
-                status = "同意退款，退款成功";
-            }
-            Integer timeCol = found.cols.get("refundTime");
-            if (timeCol == null) {
-                timeCol = found.cols.get("applyTime");
-            }
             rows.add(new RefundRow(
-                    digits(cell(row, found.cols.get("afterNo"), fmt)),
+                    digits(plain(cell(row, found.cols.get("afterNo"), fmt))),
+                    digits(plain(cell(row, found.cols.get("parentOrder"), fmt))),
                     sub,
                     product,
+                    digits(plain(cell(row, found.cols.get("productId"), fmt))),
+                    money(cell(row, found.cols.get("payable"), fmt), BigDecimal.ZERO),
+                    money(cell(row, found.cols.get("freight"), fmt), BigDecimal.ZERO),
+                    plain(cell(row, found.cols.get("shipStatus"), fmt)),
+                    plain(cell(row, found.cols.get("afterType"), fmt)),
                     money(amountText, BigDecimal.ZERO),
-                    status,
-                    dateTime(at(row, timeCol), fmt),
-                    cell(row, found.cols.get("reason"), fmt)));
+                    money(cell(row, found.cols.get("refundFreight"), fmt), BigDecimal.ZERO),
+                    plain(cell(row, found.cols.get("afterStatus"), fmt)),
+                    dateTime(at(row, found.cols.get("applyTime")), fmt),
+                    plain(cell(row, found.cols.get("refundMethod"), fmt)),
+                    plain(cell(row, found.cols.get("reason"), fmt)),
+                    dateTime(at(row, found.cols.get("agreeTime")), fmt),
+                    dateTime(at(row, found.cols.get("merchantRefundTime")), fmt),
+                    dateTime(at(row, found.cols.get("arrivalTime")), fmt),
+                    dateTime(at(row, found.cols.get("finishTime")), fmt),
+                    plain(cell(row, found.cols.get("merchantCode"), fmt)),
+                    plain(cell(row, found.cols.get("shop"), fmt)),
+                    plain(firstText(row, fmt, found.cols, "afterRemark", "remark"))));
         }
         return rows;
     }
@@ -252,11 +288,12 @@ public final class AnchorImportSupport {
         for (int s = 0; s < wb.getNumberOfSheets(); s++) {
             Sheet sheet = wb.getSheetAt(s);
             int last = sheet.getLastRowNum();
+            int yearHint = sheetYear(sheet, fmt);
             for (int r = 0; r <= last; r++) {
                 Row row = sheet.getRow(r);
                 Map<String, Integer> cols = header(row, fmt);
                 if (cols.containsKey("time") && cols.containsKey("channel")) {
-                    r = readMatrix(sheet, r, cols, fmt, fallbackChannel, rows, errors);
+                    r = readMatrix(sheet, r, cols, fmt, fallbackChannel, yearHint, rows, errors);
                     continue;
                 }
                 if (cols.containsKey("liveStart") && cols.containsKey("anchor")) {
@@ -296,6 +333,65 @@ public final class AnchorImportSupport {
             errors.add("没有读到粉丝。直播场次用「主播、直播开始时间、新增粉丝数」；粉丝明细用「粉丝抖音号、直播开始时间」");
         }
         return new FanRead(sessions, people, errors);
+    }
+
+    public static List<LiveRow> readLiveSessions(Workbook wb, List<String> errors) {
+        List<LiveRow> rows = new ArrayList<>();
+        DataFormatter fmt = new DataFormatter();
+        boolean found = false;
+        for (int s = 0; s < wb.getNumberOfSheets(); s++) {
+            Sheet sheet = wb.getSheetAt(s);
+            for (int r = 0; r <= Math.min(sheet.getLastRowNum(), 8); r++) {
+                Map<String, Integer> cols = header(sheet.getRow(r), fmt);
+                if (!cols.containsKey("liveStart") || !cols.containsKey("fans") || cols.containsKey("fanNo")) {
+                    continue;
+                }
+                if (!cols.containsKey("hostDouyin") && !cols.containsKey("accountName")) {
+                    continue;
+                }
+                found = true;
+                readLiveSheet(sheet, r, cols, fmt, rows, errors);
+                break;
+            }
+        }
+        if (!found || rows.isEmpty()) {
+            errors.add("没有读到直播详情。表头要有「直播开始时间」「新增粉丝数」和「主播抖音号」");
+        }
+        return rows;
+    }
+
+    private static void readLiveSheet(Sheet sheet, int headerRow, Map<String, Integer> cols, DataFormatter fmt,
+                                      List<LiveRow> rows, List<String> errors) {
+        for (int i = headerRow + 1; i <= sheet.getLastRowNum(); i++) {
+            Row row = sheet.getRow(i);
+            LocalDateTime start = dateTime(at(row, cols.get("liveStart")), fmt);
+            String account = plain(cell(row, cols.get("accountName"), fmt));
+            String douyin = plain(cell(row, cols.get("hostDouyin"), fmt));
+            if (start == null && account.isBlank() && douyin.isBlank()) {
+                continue;
+            }
+            if (start == null) {
+                errors.add(sheet.getSheetName() + " 第 " + (i + 1) + " 行没有直播开始时间");
+                continue;
+            }
+            Integer fans = integer(cell(row, cols.get("fans"), fmt));
+            rows.add(new LiveRow(
+                    account,
+                    douyin,
+                    start,
+                    dateTime(at(row, cols.get("liveEnd")), fmt),
+                    integer(cell(row, cols.get("duration"), fmt)),
+                    integer(cell(row, cols.get("exposureUsers"), fmt)),
+                    integer(cell(row, cols.get("exposureCount"), fmt)),
+                    integer(cell(row, cols.get("watchUsers"), fmt)),
+                    integer(cell(row, cols.get("watchCount"), fmt)),
+                    integer(cell(row, cols.get("peakOnline"), fmt)),
+                    integer(cell(row, cols.get("avgOnline"), fmt)),
+                    money(cell(row, cols.get("avgWatch"), fmt), null),
+                    integer(cell(row, cols.get("commentCount"), fmt)),
+                    integer(cell(row, cols.get("newGroup"), fmt)),
+                    fans == null ? 0 : fans));
+        }
     }
 
     public static RateRead readRates(Workbook wb) {
@@ -349,7 +445,7 @@ public final class AnchorImportSupport {
     }
 
     private static int readMatrix(Sheet sheet, int headerRow, Map<String, Integer> cols, DataFormatter fmt,
-                                  String fallbackChannel, List<ScheduleRow> rows, List<String> errors) {
+                                  String fallbackChannel, int yearHint, List<ScheduleRow> rows, List<String> errors) {
         Row head = sheet.getRow(headerRow);
         int shopCol = cols.get("channel");
         int timeCol = cols.get("time");
@@ -357,7 +453,7 @@ public final class AnchorImportSupport {
         List<LocalDate> dates = new ArrayList<>();
         short last = head == null ? 0 : head.getLastCellNum();
         for (int c = shopCol + 1; c < last; c++) {
-            LocalDate date = dateOnly(head.getCell(c), fmt);
+            LocalDate date = dateOnly(head.getCell(c), fmt, yearHint);
             if (date != null) {
                 dateCols.add(c);
                 dates.add(date);
@@ -684,8 +780,19 @@ public final class AnchorImportSupport {
             case "售后单号" -> "afterNo";
             case "商品名称" -> "refundProduct";
             case "退商品金额（元）", "退商品金额" -> "refundAmount";
-            case "售后申请时间", "退款完成时间" -> "applyTime";
+            case "售后申请时间" -> "applyTime";
+            case "同意售后申请时间" -> "agreeTime";
+            case "商家退款时间" -> "merchantRefundTime";
+            case "用户到账时间", "退款完成时间" -> "arrivalTime";
+            case "售后完结时间" -> "finishTime";
             case "售后原因" -> "reason";
+            case "售后备注" -> "afterRemark";
+            case "退款方式" -> "refundMethod";
+            case "售后类型" -> "afterType";
+            case "商品发货状态" -> "shipStatus";
+            case "退运费金额（元）", "退运费金额" -> "refundFreight";
+            case "商品ID" -> "productId";
+            case "商家编码" -> "merchantCode";
             case "日期" -> "date";
             case "开播时间", "开始时间" -> "start";
             case "下播时间", "结束时间" -> "end";
@@ -696,6 +803,18 @@ public final class AnchorImportSupport {
             case "直播结束时间" -> "liveEnd";
             case "新增粉丝数", "新增粉丝汇总" -> "fans";
             case "粉丝抖音号", "用户抖音号" -> "fanNo";
+            case "主播昵称" -> "accountName";
+            case "主播抖音号" -> "hostDouyin";
+            case "直播时长(分钟)", "直播时长" -> "duration";
+            case "直播间曝光人数" -> "exposureUsers";
+            case "直播间曝光次数" -> "exposureCount";
+            case "直播间观看人数" -> "watchUsers";
+            case "直播间观看次数" -> "watchCount";
+            case "最高在线人数" -> "peakOnline";
+            case "平均在线人数" -> "avgOnline";
+            case "人均观看时长(分钟)", "人均观看时长" -> "avgWatch";
+            case "评论次数" -> "commentCount";
+            case "新加直播团人数" -> "newGroup";
             case "粉丝昵称", "昵称" -> "nickname";
             case "品名" -> "rateName";
             case "商品类别", "分类" -> "category";
@@ -768,11 +887,167 @@ public final class AnchorImportSupport {
     }
 
     private static LocalDate dateOnly(Cell cell, DataFormatter fmt) {
+        return dateOnly(cell, fmt, 0);
+    }
+
+    private static LocalDate dateOnly(Cell cell, DataFormatter fmt, int yearHint) {
         LocalDateTime time = dateTime(cell, fmt);
         if (time != null && time.getYear() > 2000) {
             return time.toLocalDate();
         }
-        return null;
+        return monthDay(text(cell, fmt), yearHint);
+    }
+
+    static LocalDate monthDay(String raw, int yearHint) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        Matcher matcher = MONTH_DAY.matcher(raw);
+        if (!matcher.find()) {
+            return null;
+        }
+        int month = Integer.parseInt(matcher.group(1));
+        int day = Integer.parseInt(matcher.group(2));
+        int year = yearIn(raw);
+        if (year == 0) {
+            year = yearHint > 0 ? yearHint : closestYear(month, day);
+        }
+        try {
+            return LocalDate.of(year, month, day);
+        } catch (DateTimeException ex) {
+            return null;
+        }
+    }
+
+    private static int sheetYear(Sheet sheet, DataFormatter fmt) {
+        int year = yearIn(sheet.getSheetName());
+        if (year > 0) {
+            return year;
+        }
+        int last = Math.min(sheet.getLastRowNum(), 8);
+        for (int r = 0; r <= last; r++) {
+            Row row = sheet.getRow(r);
+            if (row == null) {
+                continue;
+            }
+            int cols = Math.min(row.getLastCellNum(), 20);
+            for (int c = 0; c < cols; c++) {
+                year = yearIn(cell(row, c, fmt));
+                if (year > 0) {
+                    return year;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static int yearIn(String raw) {
+        if (raw == null) {
+            return 0;
+        }
+        Matcher matcher = YEAR.matcher(raw);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+    }
+
+    private static int closestYear(int month, int day) {
+        LocalDate today = LocalDate.now();
+        int best = today.getYear();
+        long bestDistance = Long.MAX_VALUE;
+        for (int year = today.getYear() - 1; year <= today.getYear() + 1; year++) {
+            try {
+                long distance = Math.abs(java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.of(year, month, day)));
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = year;
+                }
+            } catch (DateTimeException ignored) {
+                // 这一天在该年不存在
+            }
+        }
+        return best;
+    }
+
+    private static String plain(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String value = raw.trim();
+        if (value.isEmpty() || "-".equals(value) || "/".equals(value) || "—".equals(value)) {
+            return "";
+        }
+        return value;
+    }
+
+    public static String jsonObject(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        int start = raw.indexOf('{');
+        int end = raw.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return "";
+        }
+        return raw.substring(start, end + 1);
+    }
+
+    public static XSSFWorkbook scheduleGrid(String title, List<String> dates, List<List<String>> body) {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        Sheet sheet = wb.createSheet("主播排班表");
+        sheet.createRow(0).createCell(0).setCellValue(title == null ? "" : title);
+        Row head = sheet.createRow(1);
+        head.createCell(0).setCellValue("时间");
+        head.createCell(1).setCellValue("店铺");
+        if (dates != null) {
+            for (int i = 0; i < dates.size(); i++) {
+                head.createCell(2 + i).setCellValue(dates.get(i));
+            }
+        }
+        if (body != null) {
+            for (int r = 0; r < body.size(); r++) {
+                Row row = sheet.createRow(2 + r);
+                List<String> cells = body.get(r);
+                for (int c = 0; c < cells.size(); c++) {
+                    row.createCell(c).setCellValue(cells.get(c) == null ? "" : cells.get(c));
+                }
+            }
+        }
+        return wb;
+    }
+
+    private static void saleSheet(Workbook wb) {
+        sheet(wb, "抖店原始数据", SALE_HEADERS);
+    }
+
+    private static void scheduleSheet(Workbook wb) {
+        Sheet sheet = wb.createSheet("主播排班表");
+        sheet.createRow(0).createCell(0).setCellValue("主播排班表（2026.11.21-11.27）");
+        Row head = sheet.createRow(1);
+        String[] titles = {"时间", "店铺", "11月21日", "11月22日", "11月23日", "11月24日", "11月25日", "11月26日", "11月27日"};
+        for (int i = 0; i < titles.length; i++) {
+            head.createCell(i).setCellValue(titles[i]);
+            sheet.setColumnWidth(i, 16 * 256);
+        }
+        Row week = sheet.createRow(2);
+        String[] weeks = {"", "", "星期六", "星期日", "星期一", "星期二", "星期三", "星期四", "星期五"};
+        for (int i = 0; i < weeks.length; i++) {
+            week.createCell(i).setCellValue(weeks[i]);
+        }
+        Row flagship = sheet.createRow(3);
+        flagship.createCell(0).setCellValue("12:00-14:00");
+        flagship.createCell(1).setCellValue("旗舰店");
+        for (int i = 2; i <= 8; i++) {
+            flagship.createCell(i).setCellValue("马雪琴");
+        }
+        Row hour = sheet.createRow(4);
+        hour.createCell(0).setCellValue("16:00-18:00");
+        hour.createCell(1).setCellValue("小时达");
+        String[] hosts = {"刘婉婉", "刘婉婉", "刘婉婉", "马雪琴", "刘婉婉", "马雪琴", "马雪琴"};
+        for (int i = 0; i < hosts.length; i++) {
+            hour.createCell(2 + i).setCellValue(hosts[i]);
+        }
+        sheet.createRow(5).createCell(0).setCellValue("全天培训");
+        sheet.createRow(6).createCell(0).setCellValue("试播半小时");
+        sheet.createRow(7).createCell(0).setCellValue("试播两小时");
     }
 
     static LocalDateTime parseDateTime(String raw) {
@@ -846,7 +1121,7 @@ public final class AnchorImportSupport {
         if (raw == null) {
             return "";
         }
-        String value = raw.replace(".0", "").trim();
+        String value = raw.replace(",", "").replace(".0", "").trim();
         if (value.endsWith(".00")) {
             value = value.substring(0, value.length() - 3);
         }

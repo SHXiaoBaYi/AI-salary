@@ -1,7 +1,7 @@
 import { memo, useRef, useState } from 'react';
 import type { ActionType, ProColumnType } from '@ant-design/pro-components';
 import { App, DatePicker, Form, Input, InputNumber, Modal, Tag } from 'antd';
-import dayjs from 'dayjs';
+import dayjs, { type Dayjs } from 'dayjs';
 import BaseProTable from '@/components/BaseProTable';
 import ActionButtons from '@/components/Buttons/ActionButtons';
 import PermissionButton from '@/components/Buttons/PermissionButton';
@@ -28,11 +28,26 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
     setEditing(row ?? null);
     form.setFieldsValue({
       afterSaleNo: row?.afterSaleNo || '',
+      orderNo: row?.orderNo || '',
       subOrderNo: row?.subOrderNo || '',
-      refundGoodsAmount: row?.refundGoodsAmount ?? 0,
-      afterSaleStatus: row?.afterSaleStatus || AGREED,
       productName: row?.productName || '',
-      refundTime: row?.refundTime ? dayjs(row.refundTime) : undefined,
+      productId: row?.productId || '',
+      payableAmount: row?.payableAmount ?? 0,
+      freightAmount: row?.freightAmount ?? 0,
+      shipStatus: row?.shipStatus || '',
+      afterSaleType: row?.afterSaleType || '',
+      refundGoodsAmount: row?.refundGoodsAmount ?? 0,
+      refundFreightAmount: row?.refundFreightAmount ?? 0,
+      afterSaleStatus: row?.afterSaleStatus || AGREED,
+      applyTime: row?.applyTime ? dayjs(row.applyTime) : undefined,
+      refundMethod: row?.refundMethod || '',
+      afterSaleReason: row?.afterSaleReason || '',
+      agreeTime: row?.agreeTime ? dayjs(row.agreeTime) : undefined,
+      merchantRefundTime: row?.merchantRefundTime ? dayjs(row.merchantRefundTime) : undefined,
+      arrivalTime: row?.arrivalTime ? dayjs(row.arrivalTime) : undefined,
+      finishTime: row?.finishTime ? dayjs(row.finishTime) : undefined,
+      merchantCode: row?.merchantCode || '',
+      shopName: row?.shopName || '',
       remark: row?.remark || '',
     });
     setOpen(true);
@@ -42,14 +57,31 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
     const values = await form.validateFields();
     setSaving(true);
     try {
+      const at = (value?: Dayjs) => (value ? value.format('YYYY-MM-DD HH:mm:ss') : null);
       await saveAncRefundApi({
         id: editing?.id,
         afterSaleNo: values.afterSaleNo,
+        orderNo: values.orderNo,
         subOrderNo: values.subOrderNo,
-        refundGoodsAmount: values.refundGoodsAmount,
-        afterSaleStatus: values.afterSaleStatus,
         productName: values.productName,
-        refundTime: values.refundTime ? dayjs(values.refundTime).format('YYYY-MM-DD HH:mm:ss') : null,
+        productId: values.productId,
+        payableAmount: values.payableAmount,
+        freightAmount: values.freightAmount,
+        shipStatus: values.shipStatus,
+        afterSaleType: values.afterSaleType,
+        refundGoodsAmount: values.refundGoodsAmount,
+        refundFreightAmount: values.refundFreightAmount,
+        afterSaleStatus: values.afterSaleStatus,
+        applyTime: at(values.applyTime),
+        refundMethod: values.refundMethod,
+        afterSaleReason: values.afterSaleReason,
+        agreeTime: at(values.agreeTime),
+        merchantRefundTime: at(values.merchantRefundTime),
+        arrivalTime: at(values.arrivalTime),
+        finishTime: at(values.finishTime),
+        merchantCode: values.merchantCode,
+        shopName: values.shopName,
+        refundTime: at(values.arrivalTime),
         remark: values.remark,
       });
       message.success('退款已保存');
@@ -85,9 +117,11 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
         />
       ),
     },
-    { title: '售后商品单号', dataIndex: 'subOrderNo', width: 180, ellipsis: true },
-    { title: '售后单号', dataIndex: 'afterSaleNo', search: false, width: 160, ellipsis: true },
-    { title: '商品', dataIndex: 'productName', ellipsis: true },
+    { title: '售后单号', dataIndex: 'afterSaleNo', width: 180, ellipsis: true },
+    { title: '订单号', dataIndex: 'orderNo', width: 180, ellipsis: true },
+    { title: '商品单号', dataIndex: 'subOrderNo', width: 180, ellipsis: true },
+    { title: '商品名称', dataIndex: 'productName', ellipsis: true },
+    { title: '售后类型', dataIndex: 'afterSaleType', width: 120, search: false },
     {
       title: '退商品金额',
       dataIndex: 'refundGoodsAmount',
@@ -96,15 +130,23 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
       render: (_, row) => money(row.refundGoodsAmount),
     },
     {
+      title: '退运费金额',
+      dataIndex: 'refundFreightAmount',
+      width: 110,
+      search: false,
+      render: (_, row) => money(row.refundFreightAmount),
+    },
+    {
       title: '售后状态',
       dataIndex: 'afterSaleStatus',
-      width: 200,
+      width: 180,
       ellipsis: true,
       render: (_, row) =>
         row.agreed ? <Tag color='success'>{row.afterSaleStatus}</Tag> : <Tag>{row.afterSaleStatus || '未填写'}</Tag>,
     },
-    { title: '退款时间', dataIndex: 'refundTime', width: 170, search: false },
-    { title: '备注', dataIndex: 'remark', search: false, ellipsis: true },
+    { title: '售后申请时间', dataIndex: 'applyTime', width: 170, search: false },
+    { title: '用户到账时间', dataIndex: 'arrivalTime', width: 170, search: false },
+    { title: '售后原因', dataIndex: 'afterSaleReason', search: false, ellipsis: true },
   ];
 
   return (
@@ -113,7 +155,7 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
         rowKey='id'
         actionRef={actionRef}
         columns={columns}
-        scroll={{ x: 1200 }}
+        scroll={{ x: 1880 }}
         headerTitle='售后退款'
         toolBarRender={() => [
           <AnchorExcelButton
@@ -138,25 +180,20 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
       <Modal
         title={editing ? '编辑退款' : '新增退款'}
         open={open}
+        width={880}
         confirmLoading={saving}
         onOk={() => void save()}
         onCancel={() => setOpen(false)}
         destroyOnHidden
       >
         <p className='mb-3 text-sm text-neutral-500'>
-          售后商品单号对销售明细的子订单编号。只有状态为「{AGREED}」的金额，才会从周净销售额里扣掉。
+          与抖店售后单一致。商品单号对销售明细的子订单编号。只有状态为「{AGREED}」的退商品金额，才会从周净销售额里扣掉。
         </p>
         <Form
           form={form}
           layout='vertical'
+          className='grid grid-cols-2 gap-x-4'
         >
-          <Form.Item
-            name='subOrderNo'
-            label='售后商品单号'
-            rules={[{ required: true, message: '请填写售后商品单号' }]}
-          >
-            <Input maxLength={40} />
-          </Form.Item>
           <Form.Item
             name='afterSaleNo'
             label='售后单号'
@@ -164,20 +201,79 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
             <Input maxLength={40} />
           </Form.Item>
           <Form.Item
+            name='orderNo'
+            label='订单号'
+          >
+            <Input maxLength={40} />
+          </Form.Item>
+          <Form.Item
+            name='subOrderNo'
+            label='商品单号'
+            rules={[{ required: true, message: '请填写商品单号' }]}
+          >
+            <Input maxLength={40} />
+          </Form.Item>
+          <Form.Item
+            name='productId'
+            label='商品ID'
+          >
+            <Input maxLength={40} />
+          </Form.Item>
+          <Form.Item
             name='productName'
-            label='商品'
+            label='商品名称'
+            className='col-span-2'
           >
             <Input maxLength={200} />
           </Form.Item>
           <Form.Item
+            name='payableAmount'
+            label='应付金额（元）'
+          >
+            <InputNumber
+              min={0}
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
+            name='freightAmount'
+            label='商品运费（元）'
+          >
+            <InputNumber
+              min={0}
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
             name='refundGoodsAmount'
-            label='退商品金额'
+            label='退商品金额（元）'
             rules={[{ required: true, message: '请填写退商品金额' }]}
           >
             <InputNumber
               min={0}
               className='w-full'
             />
+          </Form.Item>
+          <Form.Item
+            name='refundFreightAmount'
+            label='退运费金额（元）'
+          >
+            <InputNumber
+              min={0}
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
+            name='shipStatus'
+            label='商品发货状态'
+          >
+            <Input maxLength={32} />
+          </Form.Item>
+          <Form.Item
+            name='afterSaleType'
+            label='售后类型'
+          >
+            <Input maxLength={32} />
           </Form.Item>
           <Form.Item
             name='afterSaleStatus'
@@ -190,8 +286,14 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
             />
           </Form.Item>
           <Form.Item
-            name='refundTime'
-            label='退款完成时间'
+            name='refundMethod'
+            label='退款方式'
+          >
+            <Input maxLength={32} />
+          </Form.Item>
+          <Form.Item
+            name='applyTime'
+            label='售后申请时间'
           >
             <DatePicker
               showTime
@@ -199,8 +301,65 @@ const AnchorRefundPage = memo(function AnchorRefundPage() {
             />
           </Form.Item>
           <Form.Item
+            name='agreeTime'
+            label='同意售后申请时间'
+          >
+            <DatePicker
+              showTime
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
+            name='merchantRefundTime'
+            label='商家退款时间'
+          >
+            <DatePicker
+              showTime
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
+            name='arrivalTime'
+            label='用户到账时间'
+          >
+            <DatePicker
+              showTime
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
+            name='finishTime'
+            label='售后完结时间'
+          >
+            <DatePicker
+              showTime
+              className='w-full'
+            />
+          </Form.Item>
+          <Form.Item
+            name='merchantCode'
+            label='商家编码'
+          >
+            <Input maxLength={40} />
+          </Form.Item>
+          <Form.Item
+            name='shopName'
+            label='门店名称'
+            className='col-span-2'
+          >
+            <Input maxLength={80} />
+          </Form.Item>
+          <Form.Item
+            name='afterSaleReason'
+            label='售后原因'
+            className='col-span-2'
+          >
+            <Input maxLength={200} />
+          </Form.Item>
+          <Form.Item
             name='remark'
-            label='备注'
+            label='售后备注'
+            className='col-span-2'
           >
             <Input.TextArea
               maxLength={500}

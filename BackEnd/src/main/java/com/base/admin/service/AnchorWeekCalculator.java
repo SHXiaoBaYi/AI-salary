@@ -38,10 +38,19 @@ public final class AnchorWeekCalculator {
      * 达人 ID 是店铺达人，不拿来认人。
      */
     public static Attribution attribute(LocalDateTime payTime, String saleChannel, List<Session> sessions) {
-        if (payTime == null || sessions == null || sessions.isEmpty()) {
+        Session best = matchSession(payTime, saleChannel, sessions);
+        if (best == null) {
             return new Attribution(0L, "", "none");
         }
-        String channel = saleChannel == null ? "" : saleChannel.trim();
+        return new Attribution(best.anchorId, best.channelCode, "schedule");
+    }
+
+    /** 开播或支付时间落在排班内。写了渠道就只对这一渠道。多场重合取开播更晚的一场。 */
+    public static Session matchSession(LocalDateTime time, String channelHint, List<Session> sessions) {
+        if (time == null || sessions == null || sessions.isEmpty()) {
+            return null;
+        }
+        String channel = channelHint == null ? "" : channelHint.trim();
         Session best = null;
         for (Session session : sessions) {
             if (session.start == null || session.end == null || session.anchorId <= 0) {
@@ -53,7 +62,7 @@ public final class AnchorWeekCalculator {
             if (!channel.isEmpty() && !channel.equals(session.channelCode)) {
                 continue;
             }
-            if (payTime.isBefore(session.start) || payTime.isAfter(session.end)) {
+            if (time.isBefore(session.start) || time.isAfter(session.end)) {
                 continue;
             }
             if (best == null || session.start.isAfter(best.start)
@@ -61,10 +70,7 @@ public final class AnchorWeekCalculator {
                 best = session;
             }
         }
-        if (best == null) {
-            return new Attribution(0L, "", "none");
-        }
-        return new Attribution(best.anchorId, best.channelCode, "schedule");
+        return best;
     }
 
     public record FanUse(int raw, Integer summary, int used, boolean mismatch, boolean pending) {

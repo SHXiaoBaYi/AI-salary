@@ -8,7 +8,7 @@ const CHANNELS = [
   { label: '抖音旗舰店', value: 'flagship' },
 ];
 
-type Kind = 'host' | 'sale' | 'refund' | 'schedule' | 'fan' | 'rate';
+type Kind = 'host' | 'sale' | 'refund' | 'schedule' | 'fan' | 'live' | 'rate';
 
 const FILES: Record<Kind, string> = {
   host: '主播导入模板.xlsx',
@@ -16,6 +16,7 @@ const FILES: Record<Kind, string> = {
   refund: '售后退款导入模板.xlsx',
   schedule: '直播排班导入模板.xlsx',
   fan: '新增粉丝导入模板.xlsx',
+  live: '直播详情导入模板.xlsx',
   rate: '单品标准导入模板.xlsx',
 };
 
@@ -30,10 +31,12 @@ export const AnchorExcelButton = memo(function AnchorExcelButton({
   kind,
   onDone,
   needChannel = false,
+  acceptImages = false,
 }: {
   kind: Kind;
   onDone: () => void;
   needChannel?: boolean;
+  acceptImages?: boolean;
 }) {
   const { message, modal } = App.useApp();
   const [open, setOpen] = useState(false);
@@ -83,7 +86,9 @@ export const AnchorExcelButton = memo(function AnchorExcelButton({
             下载模板
           </PermissionButton>
           <p className='text-sm text-neutral-500'>
-            也可以直接上传抖店、售后单或这份提成表。销售明细、直播场次如果表里没有店铺，用下面选的渠道。
+            {acceptImages
+              ? '按运营排班表导入：第一列时间，第二列店铺，后面每天一列，格子里填主播。可以传同样版式的 Excel，也可以传这张表的截图。表里写了店铺就按店铺，没写才用下面的渠道。'
+              : '也可以直接上传抖店原始表、售后单或这份提成表。销售明细如果表里没有店铺，用下面选的渠道。'}
           </p>
           {needChannel ? (
             <Select
@@ -93,7 +98,7 @@ export const AnchorExcelButton = memo(function AnchorExcelButton({
             />
           ) : null}
           <Upload
-            accept='.xlsx'
+            accept={acceptImages ? '.xlsx,.png,.jpg,.jpeg,.webp' : '.xlsx'}
             maxCount={1}
             showUploadList={false}
             beforeUpload={async (file) => {

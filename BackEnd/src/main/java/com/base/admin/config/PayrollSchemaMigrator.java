@@ -737,7 +737,7 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 CREATE TABLE IF NOT EXISTS anc_product_rate (
                   id            BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
                   sort_no       INT           NOT NULL DEFAULT 0      COMMENT '排序',
-                  product_name  VARCHAR(200)  NOT NULL                COMMENT '品名，与选购商品或售后商品名称一致',
+                  product_name  VARCHAR(200)  NOT NULL                COMMENT '单品标准品名',
                   category      VARCHAR(16)   NOT NULL                COMMENT 'premium/cold/combo/cooked/produce/other/trial',
                   amount        DECIMAL(12,4) NOT NULL DEFAULT 0      COMMENT '提成标准，元',
                   unit          VARCHAR(8)    NOT NULL                COMMENT 'piece每件 kg每公斤',
@@ -846,12 +846,28 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 CREATE TABLE IF NOT EXISTS anc_refund (
                   id                   BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
                   after_sale_no        VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '售后单号',
-                  sub_order_no         VARCHAR(40)   NOT NULL                COMMENT '售后商品单号，对子订单',
-                  refund_goods_amount  DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '退商品金额',
-                  after_sale_status    VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '售后状态',
+                  order_no             VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '订单号',
+                  sub_order_no         VARCHAR(40)   NOT NULL                COMMENT '商品单号，对子订单',
                   product_name         VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '商品名称',
-                  refund_time          DATETIME      NULL                    COMMENT '退款完成时间',
-                  remark               VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '备注',
+                  product_id           VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '商品ID',
+                  payable_amount       DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '应付金额（元）',
+                  freight_amount       DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '商品运费（元）',
+                  ship_status          VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '商品发货状态',
+                  after_sale_type      VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '售后类型',
+                  refund_goods_amount  DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '退商品金额（元）',
+                  refund_freight_amount DECIMAL(12,2) NOT NULL DEFAULT 0     COMMENT '退运费金额（元）',
+                  after_sale_status    VARCHAR(64)   NOT NULL DEFAULT ''     COMMENT '售后状态',
+                  apply_time           DATETIME      NULL                    COMMENT '售后申请时间',
+                  refund_method        VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '退款方式',
+                  after_sale_reason    VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '售后原因',
+                  agree_time           DATETIME      NULL                    COMMENT '同意售后申请时间',
+                  merchant_refund_time DATETIME      NULL                    COMMENT '商家退款时间',
+                  arrival_time         DATETIME      NULL                    COMMENT '用户到账时间',
+                  finish_time          DATETIME      NULL                    COMMENT '售后完结时间',
+                  merchant_code        VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '商家编码',
+                  shop_name            VARCHAR(80)   NOT NULL DEFAULT ''     COMMENT '门店名称',
+                  refund_time          DATETIME      NULL                    COMMENT '用户到账时间',
+                  remark               VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '售后备注',
                   create_by            VARCHAR(50)   DEFAULT ''              COMMENT '创建者',
                   create_time          DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
                   update_by            VARCHAR(50)   DEFAULT ''              COMMENT '更新者',
@@ -898,6 +914,38 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播新增粉丝'
                 """);
         jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS anc_live_session (
+                  id                 BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
+                  account_name       VARCHAR(80)   NOT NULL DEFAULT ''     COMMENT '直播账号昵称',
+                  douyin_no          VARCHAR(40)   NOT NULL DEFAULT ''     COMMENT '主播抖音号',
+                  live_start         DATETIME      NOT NULL                COMMENT '直播开始时间',
+                  live_end           DATETIME      NULL                    COMMENT '直播结束时间',
+                  duration_minutes   INT           NULL                    COMMENT '直播时长，分钟',
+                  exposure_users     INT           NULL                    COMMENT '直播间曝光人数',
+                  exposure_count     INT           NULL                    COMMENT '直播间曝光次数',
+                  watch_users        INT           NULL                    COMMENT '直播间观看人数',
+                  watch_count        INT           NULL                    COMMENT '直播间观看次数',
+                  peak_online        INT           NULL                    COMMENT '最高在线人数',
+                  avg_online         INT           NULL                    COMMENT '平均在线人数',
+                  avg_watch_minutes  DECIMAL(8,2)  NULL                    COMMENT '人均观看时长，分钟',
+                  comment_count      INT           NULL                    COMMENT '评论次数',
+                  new_group_count    INT           NULL                    COMMENT '新加直播团人数',
+                  new_fan_count      INT           NOT NULL DEFAULT 0      COMMENT '新增粉丝数',
+                  schedule_id        BIGINT        NOT NULL DEFAULT 0      COMMENT '关联排班，0未挂上',
+                  anchor_id          BIGINT        NOT NULL DEFAULT 0      COMMENT '按开播时间对应的主播',
+                  channel_code       VARCHAR(32)   NOT NULL DEFAULT ''     COMMENT '排班渠道',
+                  remark             VARCHAR(500)  NOT NULL DEFAULT ''     COMMENT '备注',
+                  create_by          VARCHAR(50)   DEFAULT ''              COMMENT '创建者',
+                  create_time        DATETIME      DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                  update_by          VARCHAR(50)   DEFAULT ''              COMMENT '更新者',
+                  update_time        DATETIME      DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                  is_active          TINYINT       NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+                  PRIMARY KEY (id),
+                  KEY idx_anc_live_start (live_start),
+                  KEY idx_anc_live_schedule (schedule_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='直播详情，新增粉丝按场次统计'
+                """);
+        jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS anc_week_bill (
                   id                  BIGINT        NOT NULL AUTO_INCREMENT COMMENT '主键',
                   week_start          DATE          NOT NULL                COMMENT '周起始日',
@@ -930,9 +978,10 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 """);
         jdbc.execute("""
                 ALTER TABLE anc_product_rate
-                MODIFY product_name VARCHAR(200) NOT NULL COMMENT '品名，与选购商品或售后商品名称一致'
+                MODIFY product_name VARCHAR(200) NOT NULL COMMENT '单品标准品名'
                 """);
-        retireImaginedProducts();
+        ensureRefundColumns();
+        restoreStandardProducts();
         seedAnchorChannel("hour", "抖音小时达", 6, "2026-04-11",
                 "原表标题为 2026.4.11-2026.5.15。后续周核算仍沿用，截止日留空。周界按周六至周五补齐。",
                 1,
@@ -948,7 +997,7 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 VALUES
                 (402, '主播周提成', 400, 2, 'exec/week', 'anchor/week/index', 'C', 'payroll:anchor:list', 'AccountBookOutlined', 0, 0, '查看已核算结果', 1),
                 (305, '主播提成试算', 400, 3, 'anchor/preview', 'anchor/preview/index', 'C', 'payroll:anchor:list', 'AuditOutlined', 0, 0, '原表口径和补齐后的试算', 1),
-                (301, '主播单品标准', 410, 13, 'anchor/rate', 'anchor/rate/index', 'C', 'payroll:anchor:list', 'TagsOutlined', 0, 0, '品名来自选购商品和售后商品', 1),
+                (301, '主播单品标准', 410, 13, 'anchor/rate', 'anchor/rate/index', 'C', 'payroll:anchor:list', 'TagsOutlined', 0, 0, '单品提成标准', 1),
                 (302, '单品标准编辑', 301, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
                 (303, '主播渠道阶梯', 410, 14, 'anchor/channel', 'anchor/channel/index', 'C', 'payroll:anchor:list', 'FundOutlined', 0, 0, '小时达与旗舰店的周业绩、粉丝阶梯', 1),
                 (304, '渠道阶梯编辑', 303, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
@@ -963,7 +1012,9 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 (312, '直播排班', 420, 4, 'anchor/schedule', 'anchor/schedule/index', 'C', 'payroll:anchor:list', 'ScheduleOutlined', 0, 0, '开播下播，空达人ID按时间归属', 1),
                 (313, '直播排班编辑', 312, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
                 (314, '新增粉丝', 420, 5, 'anchor/fan', 'anchor/fan/index', 'C', 'payroll:anchor:list', 'UserAddOutlined', 0, 0, '剔除 49136593613', 1),
-                (315, '新增粉丝编辑', 314, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1)
+                (315, '新增粉丝编辑', 314, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
+                (318, '直播详情', 420, 6, 'anchor/live', 'anchor/live/index', 'C', 'payroll:anchor:list', 'VideoCameraOutlined', 0, 0, '每场直播的原始明细，按开播时间挂排班', 1),
+                (319, '直播详情删除', 318, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1)
                 ON DUPLICATE KEY UPDATE
                   component = VALUES(component),
                   menu_type = VALUES(menu_type),
@@ -972,14 +1023,14 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 """);
         jdbc.update("""
                 INSERT IGNORE INTO sys_role_menu (role_id, menu_id, is_active)
-                SELECT 1, menu_id, 1 FROM sys_menu WHERE menu_id BETWEEN 301 AND 317 OR menu_id = 402
+                SELECT 1, menu_id, 1 FROM sys_menu WHERE menu_id BETWEEN 301 AND 319 OR menu_id = 402
                 """);
         jdbc.update("""
                 UPDATE sys_role_menu SET is_active = 1
-                WHERE role_id = 1 AND (menu_id BETWEEN 301 AND 317 OR menu_id = 402)
+                WHERE role_id = 1 AND (menu_id BETWEEN 301 AND 319 OR menu_id = 402)
                 """);
         jdbc.update("UPDATE sys_menu SET is_active = 0 WHERE menu_id IN (200, 300)");
-        jdbc.update("UPDATE sys_menu SET remark = '品名来自选购商品和售后商品' WHERE menu_id = 301");
+        jdbc.update("UPDATE sys_menu SET remark = '单品提成标准' WHERE menu_id = 301");
         jdbc.update("UPDATE sys_menu SET remark = '主播姓名，渠道在排班' WHERE menu_id = 306");
         jdbc.update("""
                 UPDATE sys_menu
@@ -997,8 +1048,8 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
         insertRoleIfAbsent("运营助理", "ops_assistant", 5, "维护主播档案、订单、退款、排班和粉丝");
         grantRoleMenus("exec", "400,401,402,305");
         grantRoleMenus("finance_assistant",
-                "410,201,202,207,208,209,210,219,220,203,204,205,206,211,212,221,222,213,214,215,216,223,224,217,218,301,302,303,304,316,317");
-        grantRoleMenus("ops_assistant", "420,306,307,308,309,310,311,312,313,314,315");
+                "410,201,202,207,208,209,210,219,220,203,204,205,206,211,212,221,222,213,214,215,216,223,224,217,218,301,302,303,304,316,317,318");
+        grantRoleMenus("ops_assistant", "420,306,307,308,309,310,311,312,313,314,315,318,319");
     }
 
     private void insertRoleIfAbsent(String roleName, String roleKey, int sortOrder, String remark) {
@@ -1055,26 +1106,109 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
         }
     }
 
-    /** 停用当初按短关键字种进去、对不上真实选购商品的标准。改过的行保留。 */
-    private void retireImaginedProducts() {
-        String names = String.join(",", java.util.Arrays.stream(IMAGINED_PRODUCTS).map(item -> "'" + item + "'").toList());
-        jdbc.update("""
-                UPDATE anc_product_rate
-                SET is_active = 0,
-                    remark = '已停用：品名改为销售选购商品或售后商品的全名'
-                WHERE is_active = 1 AND create_by = 'system'
-                  AND (update_by IS NULL OR update_by = '' OR update_by = 'system')
-                  AND product_name IN (%s)
-                """.formatted(names));
+    /** 单品标准按原表恢复。已经在用的行不改金额；被停用的系统行重新启用。 */
+    private void restoreStandardProducts() {
+        for (Object[] item : STANDARD_PRODUCTS) {
+            String name = (String) item[1];
+            Integer active = jdbc.queryForObject(
+                    "SELECT COUNT(1) FROM anc_product_rate WHERE product_name = ? AND is_active = 1",
+                    Integer.class, name);
+            if (active != null && active > 0) {
+                continue;
+            }
+            int revived = jdbc.update("""
+                    UPDATE anc_product_rate
+                    SET is_active = 1, status = 0, sort_no = ?, category = ?, amount = ?, unit = ?, accrue = ?,
+                        remark = ?
+                    WHERE product_name = ? AND is_active = 0 AND create_by = 'system'
+                      AND (update_by IS NULL OR update_by = '' OR update_by = 'system')
+                    """, item[0], item[2], new java.math.BigDecimal((String) item[3]), item[4], item[5], item[6], name);
+            if (revived > 0) {
+                continue;
+            }
+            Integer any = jdbc.queryForObject(
+                    "SELECT COUNT(1) FROM anc_product_rate WHERE product_name = ?", Integer.class, name);
+            if (any != null && any > 0) {
+                continue;
+            }
+            jdbc.update("""
+                    INSERT INTO anc_product_rate
+                      (sort_no, product_name, category, amount, unit, accrue, status, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'system', 1)
+                    """, item[0], name, item[2], new java.math.BigDecimal((String) item[3]), item[4], item[5], item[6]);
+        }
     }
 
-    private static final String[] IMAGINED_PRODUCTS = {
-            "金羯羊全羊", "金羯羊精选", "追风羯羊全羊", "冰碴驹俐全羊", "冰碴驹俐精选", "冰碴驹俐精品",
-            "小羯羊全羊", "小羯羊精选羊排", "小羯羊精选", "小羯羊精品腿肉", "小羯羊精品羊腿",
-            "南疆-乳羔羊全羊", "乳羔羊全羊", "乳羔羊肉品羊排", "乳羔羊精品",
-            "草膘牛精选", "草膘牛精选腿肉", "草膘牛精品", "草膘牛精品牛肋排", "草膘牛精品牛腩", "草膘牛精品牛腿肉",
-            "生马肠礼盒", "2岁土鸡", "北疆羊肉", "冷鲜羊肉", "南疆牧场冷鲜羊肉", "胡杨鸽", "羊鲜鲜", "冰碴驹俐尝鲜款",
-            "熟食", "果蔬", "蔬菜", "水果", "组合"
+    private void ensureRefundColumns() {
+        ensureColumn("anc_refund", "order_no",
+                "ALTER TABLE anc_refund ADD COLUMN order_no VARCHAR(40) NOT NULL DEFAULT '' COMMENT '订单号' AFTER after_sale_no");
+        ensureColumn("anc_refund", "product_id",
+                "ALTER TABLE anc_refund ADD COLUMN product_id VARCHAR(40) NOT NULL DEFAULT '' COMMENT '商品ID' AFTER product_name");
+        ensureColumn("anc_refund", "payable_amount",
+                "ALTER TABLE anc_refund ADD COLUMN payable_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT '应付金额（元）' AFTER product_id");
+        ensureColumn("anc_refund", "freight_amount",
+                "ALTER TABLE anc_refund ADD COLUMN freight_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT '商品运费（元）' AFTER payable_amount");
+        ensureColumn("anc_refund", "ship_status",
+                "ALTER TABLE anc_refund ADD COLUMN ship_status VARCHAR(32) NOT NULL DEFAULT '' COMMENT '商品发货状态' AFTER freight_amount");
+        ensureColumn("anc_refund", "after_sale_type",
+                "ALTER TABLE anc_refund ADD COLUMN after_sale_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '售后类型' AFTER ship_status");
+        ensureColumn("anc_refund", "refund_freight_amount",
+                "ALTER TABLE anc_refund ADD COLUMN refund_freight_amount DECIMAL(12,2) NOT NULL DEFAULT 0 COMMENT '退运费金额（元）' AFTER refund_goods_amount");
+        ensureColumn("anc_refund", "apply_time",
+                "ALTER TABLE anc_refund ADD COLUMN apply_time DATETIME NULL COMMENT '售后申请时间' AFTER after_sale_status");
+        ensureColumn("anc_refund", "refund_method",
+                "ALTER TABLE anc_refund ADD COLUMN refund_method VARCHAR(32) NOT NULL DEFAULT '' COMMENT '退款方式' AFTER apply_time");
+        ensureColumn("anc_refund", "after_sale_reason",
+                "ALTER TABLE anc_refund ADD COLUMN after_sale_reason VARCHAR(200) NOT NULL DEFAULT '' COMMENT '售后原因' AFTER refund_method");
+        ensureColumn("anc_refund", "agree_time",
+                "ALTER TABLE anc_refund ADD COLUMN agree_time DATETIME NULL COMMENT '同意售后申请时间' AFTER after_sale_reason");
+        ensureColumn("anc_refund", "merchant_refund_time",
+                "ALTER TABLE anc_refund ADD COLUMN merchant_refund_time DATETIME NULL COMMENT '商家退款时间' AFTER agree_time");
+        ensureColumn("anc_refund", "arrival_time",
+                "ALTER TABLE anc_refund ADD COLUMN arrival_time DATETIME NULL COMMENT '用户到账时间' AFTER merchant_refund_time");
+        ensureColumn("anc_refund", "finish_time",
+                "ALTER TABLE anc_refund ADD COLUMN finish_time DATETIME NULL COMMENT '售后完结时间' AFTER arrival_time");
+        ensureColumn("anc_refund", "merchant_code",
+                "ALTER TABLE anc_refund ADD COLUMN merchant_code VARCHAR(40) NOT NULL DEFAULT '' COMMENT '商家编码' AFTER finish_time");
+        ensureColumn("anc_refund", "shop_name",
+                "ALTER TABLE anc_refund ADD COLUMN shop_name VARCHAR(80) NOT NULL DEFAULT '' COMMENT '门店名称' AFTER merchant_code");
+    }
+
+    private static final Object[][] STANDARD_PRODUCTS = {
+            {1, "金羯羊全羊", "premium", "80", "piece", 1, ""},
+            {2, "金羯羊精选", "premium", "80", "piece", 1, ""},
+            {3, "追风羯羊全羊", "premium", "50", "piece", 1, ""},
+            {4, "冰碴驹俐全羊", "premium", "15", "piece", 1, ""},
+            {5, "冰碴驹俐精选", "premium", "10", "piece", 1, ""},
+            {6, "冰碴驹俐精品", "premium", "2", "piece", 1, ""},
+            {7, "小羯羊全羊", "premium", "10", "piece", 1, ""},
+            {8, "小羯羊精选羊排", "premium", "2", "piece", 1, ""},
+            {9, "小羯羊精选", "premium", "1", "piece", 1, ""},
+            {10, "小羯羊精品腿肉", "premium", "5", "piece", 1, ""},
+            {11, "小羯羊精品羊腿", "premium", "2", "piece", 1, ""},
+            {12, "南疆-乳羔羊全羊", "premium", "20", "piece", 1, ""},
+            {13, "乳羔羊全羊", "premium", "5", "piece", 1, ""},
+            {14, "乳羔羊肉品羊排", "premium", "2", "piece", 1, ""},
+            {15, "乳羔羊精品", "premium", "1", "piece", 1, ""},
+            {16, "草膘牛精选", "premium", "2", "piece", 1, ""},
+            {17, "草膘牛精选腿肉", "premium", "1", "piece", 1, ""},
+            {18, "草膘牛精品", "premium", "2", "piece", 1, ""},
+            {19, "草膘牛精品牛肋排", "premium", "2", "piece", 1, ""},
+            {20, "草膘牛精品牛腩", "premium", "2", "piece", 1, ""},
+            {21, "草膘牛精品牛腿肉", "premium", "1", "piece", 1, ""},
+            {22, "生马肠礼盒", "premium", "2", "piece", 1, ""},
+            {23, "2岁土鸡", "premium", "10", "piece", 1, ""},
+            {24, "北疆羊肉", "cold", "0.3", "kg", 1, "原表与冷鲜羊肉写在同一格"},
+            {25, "冷鲜羊肉", "cold", "0.3", "kg", 1, "原表与北疆羊肉写在同一格，按更长品名优先"},
+            {26, "南疆牧场冷鲜羊肉", "cold", "2", "kg", 1, ""},
+            {27, "胡杨鸽", "premium", "1", "piece", 1, ""},
+            {28, "羊鲜鲜", "premium", "0.5", "piece", 1, ""},
+            {29, "冰碴驹俐尝鲜款", "premium", "2", "piece", 1, ""},
+            {90, "熟食", "cooked", "0", "piece", 0, "原表规定熟食不核算提成"},
+            {91, "果蔬", "produce", "0", "piece", 0, ""},
+            {92, "蔬菜", "produce", "0", "piece", 0, "补齐：与果蔬同一口径"},
+            {93, "水果", "produce", "0", "piece", 0, ""},
+            {94, "组合", "combo", "0", "kg", 1, "原表没有组合商品和单价。未命中更长单品时按公斤公式，标准为 0"}
     };
 
     private void ensureColumn(String table, String column, String ddl) {

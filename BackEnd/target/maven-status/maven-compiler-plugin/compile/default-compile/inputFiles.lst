@@ -49,6 +49,7 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncAnchorQueryDTO.j
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncChannelSaveDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncFanDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncFanQueryDTO.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncLiveQueryDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncPreviewDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncProductRateDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncProductRateQueryDTO.java
@@ -111,6 +112,7 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncAnchorVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncChannelRuleVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncFanVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncImportResultVO.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncLiveSessionVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyExampleVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyStepVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyVO.java

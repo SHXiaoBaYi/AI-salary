@@ -502,6 +502,96 @@ public class AiChatService {
         return text;
     }
 
+    /**
+     * 用已配置的视觉模型读一张图，返回模型原文。通义走 qwen-vl，智谱走 glm-4v。
+     */
+    public String askAboutImage(byte[] image, String mime, String instruction) {
+        if (image == null || image.length == 0) {
+            throw new BusinessException("图片是空的");
+        }
+        String type = StringUtils.hasText(mime) ? mime : "image/png";
+        List<String> providers = new ArrayList<>();
+        if (isProviderConfigured(AiProperties.PROVIDER_TONGYI)) {
+            providers.add(AiProperties.PROVIDER_TONGYI);
+        }
+        if (isProviderConfigured(AiProperties.PROVIDER_ZHIPU)) {
+            providers.add(AiProperties.PROVIDER_ZHIPU);
+        }
+        if (providers.isEmpty()) {
+            throw new BusinessException("识别排班截图需要在系统管理里配置通义千问或智谱的 API Key。也可以改传同样版式的 Excel");
+        }
+        BusinessException last = null;
+        for (String provider : providers) {
+            ResolvedEndpoint ep = resolveEndpoint(provider);
+            String model = visionModel(provider, ep.model());
+            try {
+                String raw = invokeVision(ep, model, instruction, image, type);
+                JsonNode content = objectMapper.readTree(raw).path("choices").path(0).path("message").path("content");
+                String text = content.isMissingNode() ? "" : content.asText("");
+                if (!StringUtils.hasText(text)) {
+                    throw new BusinessException("图片识别结果是空的");
+                }
+                return text.trim();
+            } catch (BusinessException ex) {
+                last = ex;
+            } catch (CallFailedException ex) {
+                last = new BusinessException(friendlyAiError(ep.displayName(), ex));
+            } catch (Exception ex) {
+                last = new BusinessException("图片识别失败：" + truncate(ex.getMessage(), 120));
+            }
+        }
+        throw last == null
+                ? new BusinessException("识别排班截图需要在系统管理里配置通义千问或智谱的 API Key。也可以改传同样版式的 Excel")
+                : last;
+    }
+
+    private static String visionModel(String provider, String configured) {
+        if (StringUtils.hasText(configured) && (configured.contains("vl") || configured.contains("4v") || configured.contains("vision"))) {
+            return configured.trim();
+        }
+        if (AiProperties.PROVIDER_ZHIPU.equals(provider)) {
+            return "glm-4v-flash";
+        }
+        return "qwen-vl-plus";
+    }
+
+    private String invokeVision(ResolvedEndpoint ep, String model, String instruction, byte[] image, String mime) {
+        Duration timeout = Duration.ofSeconds(Math.max(60, aiProperties.getTimeoutSeconds()));
+        HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(timeout);
+        RestClient client = RestClient.builder()
+                .baseUrl(ep.baseUrl())
+                .requestFactory(requestFactory)
+                .defaultHeader("Authorization", "Bearer " + ep.apiKey())
+                .build();
+        String dataUrl = "data:" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(image);
+        Map<String, Object> text = new LinkedHashMap<>();
+        text.put("type", "text");
+        text.put("text", instruction);
+        Map<String, Object> picture = new LinkedHashMap<>();
+        picture.put("type", "image_url");
+        picture.put("image_url", Map.of("url", dataUrl));
+        Map<String, Object> user = new LinkedHashMap<>();
+        user.put("role", "user");
+        user.put("content", List.of(text, picture));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("temperature", 0.1);
+        body.put("messages", List.of(user));
+        try {
+            String raw = client.post()
+                    .uri("/chat/completions")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+            return raw == null ? "" : raw;
+        } catch (RestClientResponseException e) {
+            throw new CallFailedException(e.getStatusCode().value(), e.getResponseBodyAsString(), isRateLimited(e));
+        }
+    }
+
     private String invokeChatCompletions(ResolvedEndpoint ep, String model,
                                          String systemPrompt, String userPrompt, Double temperature,
                                          boolean deepThink, Double topP) {

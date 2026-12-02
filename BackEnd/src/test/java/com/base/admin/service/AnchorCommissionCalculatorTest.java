@@ -66,11 +66,15 @@ class AnchorCommissionCalculatorTest {
     }
 
     @Test
-    void productNameMatchesTheFullTitle() {
+    void longerProductNameWins() {
         assertEquals("南疆牧场冷鲜羊肉", AnchorCommissionCalculator.match("南疆牧场冷鲜羊肉", RULES).keyword());
         assertEquals("南疆牧场冷鲜羊肉", AnchorCommissionCalculator.match("南疆牧场 冷鲜羊肉", RULES).keyword());
-        assertNull(AnchorCommissionCalculator.match("北疆冷鲜羊肉", RULES));
-        assertNull(AnchorCommissionCalculator.match("南疆-乳羔羊全羊礼盒", RULES));
+        assertEquals("冷鲜羊肉", AnchorCommissionCalculator.match("北疆冷鲜羊肉", RULES).keyword());
+        assertEquals("南疆-乳羔羊全羊", AnchorCommissionCalculator.match("南疆-乳羔羊全羊礼盒", RULES).keyword());
+        assertEquals("冰碴驹俐精选",
+                AnchorCommissionCalculator.match("小巴依新疆羊肉 半野生有机散养冰碴驹俐精选10斤", List.of(
+                        rule("冰碴驹俐精品", "premium", "2", "piece", true),
+                        rule("冰碴驹俐精选", "premium", "10", "piece", true))).keyword());
     }
 
     @Test
