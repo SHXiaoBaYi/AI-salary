@@ -1,7 +1,8 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useState } from 'react';
 import { Alert, App, Button, Card, DatePicker, Select, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
+import updateLocale from 'dayjs/plugin/updateLocale';
 import PermissionButton from '@/components/Buttons/PermissionButton';
 import {
   listAncWeeksApi,
@@ -22,6 +23,22 @@ const CHANNELS = [
 ];
 
 const PAY_LABEL = ['未核算', '已核算', '已发放'];
+
+/** 渠道周界：1 周一 … 7 周日。当前核算周从周六到周五。 */
+const WEEK_START = 6;
+
+dayjs.extend(updateLocale);
+
+function commissionWeekStart(value: Dayjs) {
+  const iso = value.day() === 0 ? 7 : value.day();
+  const delta = (iso - WEEK_START + 7) % 7;
+  return value.startOf('day').subtract(delta, 'day');
+}
+
+function weekText(value: Dayjs) {
+  const start = commissionWeekStart(value);
+  return `${start.format('YYYY-MM-DD')} 至 ${start.add(6, 'day').format('YYYY-MM-DD')}`;
+}
 
 function money(value?: number | null) {
   if (value == null) return '—';
@@ -124,7 +141,14 @@ const WeekLines = memo(function WeekLines({ weekDate, channelCode }: { weekDate:
 
 const AnchorWeekPage = memo(function AnchorWeekPage() {
   const { message, modal } = App.useApp();
-  const [weekDate, setWeekDate] = useState<Dayjs>(dayjs());
+  const [weekDate, setWeekDate] = useState<Dayjs>(() => commissionWeekStart(dayjs()));
+
+  useLayoutEffect(() => {
+    dayjs.updateLocale('zh-cn', { weekStart: WEEK_START });
+    return () => {
+      dayjs.updateLocale('zh-cn', { weekStart: 1 });
+    };
+  }, []);
   const [channelCode, setChannelCode] = useState('');
   const [result, setResult] = useState<AncWeekResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -201,9 +225,12 @@ const AnchorWeekPage = memo(function AnchorWeekPage() {
       <Card>
         <div className='flex flex-wrap items-center gap-3'>
           <DatePicker
+            className='w-64'
+            picker='week'
             value={weekDate}
             allowClear={false}
-            onChange={(value) => value && setWeekDate(value)}
+            format={(value) => weekText(value)}
+            onChange={(value) => value && setWeekDate(commissionWeekStart(value))}
           />
           <Select
             className='w-40'
@@ -228,7 +255,7 @@ const AnchorWeekPage = memo(function AnchorWeekPage() {
           </PermissionButton>
         </div>
         <p className='mt-3 mb-0 text-sm text-neutral-500'>
-          选周内任意一天。核算后可以查看每笔销售明细的单品提成，确认后发放。发放之后，这一周的销售明细、退款、排班、粉丝和直播详情不能再改，也不能重新核算。
+          按周六至周五选择核算周。核算后可以查看每笔销售明细的单品提成，确认后发放。发放之后，这一周的销售明细、退款、排班、粉丝和直播详情不能再改，也不能重新核算。
         </p>
       </Card>
       {result && (result.unmatchedCount ?? 0) > 0 && (
