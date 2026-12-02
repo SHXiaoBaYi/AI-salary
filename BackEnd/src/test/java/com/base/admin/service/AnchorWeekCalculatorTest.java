@@ -65,6 +65,14 @@ class AnchorWeekCalculatorTest {
     }
 
     @Test
+    void saleStatusRefundedCoversShortDouyinText() {
+        assertTrue(AnchorWeekCalculator.saleRefunded("退款成功"));
+        assertTrue(AnchorWeekCalculator.saleRefunded("同意退款，退款成功"));
+        assertFalse(AnchorWeekCalculator.saleRefunded("售后关闭"));
+        assertFalse(AnchorWeekCalculator.saleRefunded("-"));
+    }
+
+    @Test
     void rawCountIsUsedWhenThereIsNoSummary() {
         FanUse use = AnchorWeekCalculator.fansForSession(3, null, null);
         assertFalse(use.mismatch());

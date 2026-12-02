@@ -126,6 +126,74 @@ class AnchorCommissionCalculatorTest {
     }
 
     @Test
+    void opsSheetUsesSellingWeightAndCategory() {
+        List<ProductRule> rules = List.of(
+                rule("冷鲜羊肉", "cold", "0.3", "kg", true),
+                rule("熟食", "cooked", "0", "piece", false),
+                rule("羊鲜鲜", "premium", "0.5", "piece", true),
+                rule("胡杨鸽", "premium", "1", "piece", true),
+                rule("蔬菜", "produce", "0", "kg", false),
+                rule("乳羔羊全羊", "premium", "5", "piece", true));
+        String brown = "【乌市同城】小巴依新疆褐牛新鲜原切里脊牛腿肉牛肋排牛上脑牛腩";
+
+        var shank = AnchorCommissionCalculator.calcLine(brown,
+                "褐牛-牛后腿（打理方式：500克左右/份大块装）;2kg",
+                BigDecimal.ONE, null, null, null, false, rules);
+        assertEquals("冷鲜羊肉", shank.keyword());
+        assertEquals("cold", shank.category());
+        assertEquals(0, new BigDecimal("2000").compareTo(shank.gramsPerUnit()));
+        assertEquals(new BigDecimal("0.60"), shank.productCommission());
+
+        var brisket = AnchorCommissionCalculator.calcLine(brown,
+                "褐牛-牛腩块（打理方式：切红烧块）;3kg",
+                BigDecimal.ONE, null, null, null, false, rules);
+        assertEquals(0, new BigDecimal("3000").compareTo(brisket.gramsPerUnit()));
+        assertEquals(new BigDecimal("0.90"), brisket.productCommission());
+
+        var box = AnchorCommissionCalculator.calcLine(
+                "小巴依新疆羊肉乳羔羊全羊新鲜10斤整羊切块羊肉礼盒",
+                "5000g;一箱", BigDecimal.ONE, null, null, null, false, rules);
+        assertEquals("乳羔羊全羊", box.keyword());
+        assertEquals(0, new BigDecimal("5000").compareTo(box.gramsPerUnit()));
+        assertEquals(new BigDecimal("5.00"), box.productCommission());
+
+        var bundle = AnchorCommissionCalculator.calcLine(
+                "小巴依【组合特惠】新疆羊肉有机羔羊肉3.2斤羊鲜鲜礼盒+胡杨鸽礼盒",
+                "2200g;羊鲜鲜+胡杨鸽(共两箱)", BigDecimal.ONE, null, null, null, false, rules);
+        assertEquals("piece", bundle.unit());
+        assertEquals("premium", bundle.category());
+        assertEquals(new BigDecimal("1.50"), bundle.productCommission());
+
+        var meal = AnchorCommissionCalculator.calcLine(
+                "直播专属【乌市同城】肉蔬套餐 纯肉1500g 加送 350g随机蔬菜",
+                "羊蝎子里脊 1.5kg + 送 350g 随机蔬菜;1850g",
+                BigDecimal.ONE, null, null, null, false, rules);
+        assertEquals("组合", meal.keyword());
+        assertEquals("combo", meal.category());
+        assertEquals(0, new BigDecimal("1500").compareTo(meal.gramsPerUnit()));
+        assertEquals(new BigDecimal("0.45"), meal.productCommission());
+
+        var chop = AnchorCommissionCalculator.calcLine("小巴依小羊/牛肉", "北疆", BigDecimal.ONE,
+                null, null, null, false, "一公斤北疆羊排", rules);
+        assertEquals("冷鲜羊肉", chop.keyword());
+        assertEquals(0, new BigDecimal("1000").compareTo(chop.gramsPerUnit()));
+        assertEquals(new BigDecimal("0.30"), chop.productCommission());
+
+        var hotpot = AnchorCommissionCalculator.calcLine("小巴依小羊/牛肉", "北疆", BigDecimal.ONE,
+                null, null, null, false, "79一份的羊蝎子火锅 3份", rules);
+        assertEquals("熟食", hotpot.keyword());
+        assertEquals(new BigDecimal("0.00"), hotpot.productCommission());
+
+        var loin = AnchorCommissionCalculator.calcLine("小巴依小羊/牛肉", "北疆", BigDecimal.ONE,
+                null, null, null, false, "牛里脊2公斤  1公斤切成火锅涮片  1公斤做牛排", rules);
+        assertEquals("冷鲜羊肉", loin.keyword());
+        assertEquals(0, new BigDecimal("2000").compareTo(loin.gramsPerUnit()));
+        assertEquals(new BigDecimal("0.60"), loin.productCommission());
+
+        assertNull(AnchorCommissionCalculator.match("直播专属肉蔬套餐随机蔬菜", rules));
+    }
+
+    @Test
     void weekRunsSaturdayToFriday() {
         assertEquals(LocalDate.of(2026, 10, 31),
                 AnchorCommissionCalculator.periodStart(LocalDate.of(2026, 10, 31), 6));

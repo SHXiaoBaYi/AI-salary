@@ -213,7 +213,7 @@ const AnchorRatePage = memo(function AnchorRatePage() {
             name='productName'
             label='品名'
             rules={[{ required: true, message: '请填写品名' }]}
-            extra='标准品名写在选购商品或售后商品名称里就命中，更长的品名优先。'
+            extra='礼盒品名写在选购商品里就命中，更长的优先。同城现切和北疆按冷鲜公斤，克重用分号后的销售重量。羊鲜鲜加胡杨鸽按两件标准相加。肉蔬套餐按肉的公斤。火锅份数按熟食。'
           >
             <Input maxLength={200} />
           </Form.Item>

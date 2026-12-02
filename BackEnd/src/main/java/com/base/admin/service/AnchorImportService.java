@@ -148,11 +148,12 @@ public class AnchorImportService {
                           (parent_order_no, sub_order_no, pay_time, product_name, spec, qty, unit_price, payable, freight,
                            refund_amount, net_amount, order_status, talent_id, talent_name, after_sale_status, traffic_type,
                            anchor_id, channel_code, shop_name, remark, create_by, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 1)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                         """, text(row.parentOrderNo(), row.subOrderNo()), row.subOrderNo(), pay, trim(row.productName(), 200),
                         trim(row.spec(), 200), qty, price, payable, freight, net, trim(row.orderStatus(), 32),
                         trim(row.talentId(), 32), trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64),
-                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80), user());
+                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80),
+                        trim(AnchorImportSupport.merchantNote(row.merchantRemark()), 200), user());
                 result.setInserted(result.getInserted() + 1);
             } else {
                 jdbc.update("""
@@ -160,12 +161,13 @@ public class AnchorImportService {
                         SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?, qty = ?, unit_price = ?,
                             payable = ?, freight = ?, net_amount = ?, order_status = ?, talent_id = ?, talent_name = ?,
                             after_sale_status = ?, traffic_type = ?, anchor_id = ?, channel_code = ?, shop_name = ?,
-                            update_by = ?
+                            remark = ?, update_by = ?
                         WHERE id = ? AND is_active = 1
                         """, text(row.parentOrderNo(), row.subOrderNo()), pay, trim(row.productName(), 200),
                         trim(row.spec(), 200), qty, price, payable, freight, net, trim(row.orderStatus(), 32),
                         trim(row.talentId(), 32), trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64),
-                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80), user(), id);
+                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80),
+                        trim(AnchorImportSupport.merchantNote(row.merchantRemark()), 200), user(), id);
                 result.setUpdated(result.getUpdated() + 1);
             }
         }

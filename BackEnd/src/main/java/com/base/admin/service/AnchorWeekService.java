@@ -88,7 +88,7 @@ public class AnchorWeekService {
         LocalDateTime to = end.plusDays(1).atStartOfDay();
         List<SaleRow> sales = loadSales(from, to);
         Map<String, BigDecimal> refunds = agreedRefunds(sales.stream().map(SaleRow::subOrderNo).distinct().toList());
-        List<Session> sessions = loadSessions(from, to);
+        List<Session> sessions = widenByLiveEnd(loadSessions(from, to), loadLiveEnds(from, to));
         Map<LocalDateTime, Integer> rawFans = loadRawFans(from, to);
         Map<Long, Integer> liveFans = loadLiveFans(from, to);
         boolean tiersApply = tiersApply(channel, start, end);
@@ -109,15 +109,21 @@ public class AnchorWeekService {
             if (refund != null) {
                 agreed = true;
                 refundAmount = refund;
-            } else if (AnchorWeekCalculator.agreedRefund(sale.afterSaleStatus)) {
+            } else if (AnchorWeekCalculator.saleRefunded(sale.afterSaleStatus)) {
                 agreed = true;
-                refundAmount = sale.refundAmount;
+                if (sale.refundAmount != null && sale.refundAmount.signum() > 0) {
+                    refundAmount = sale.refundAmount;
+                } else {
+                    BigDecimal goods = (sale.payable == null ? BigDecimal.ZERO : sale.payable)
+                            .subtract(sale.freight == null ? BigDecimal.ZERO : sale.freight);
+                    refundAmount = goods.signum() > 0 ? goods : BigDecimal.ZERO;
+                }
             } else {
                 agreed = false;
                 refundAmount = BigDecimal.ZERO;
             }
             LineResult line = AnchorCommissionCalculator.calcLine(sale.productName, sale.spec, sale.qty,
-                    sale.payable, sale.freight, refundAmount, agreed, rules);
+                    sale.payable, sale.freight, refundAmount, agreed, sale.remark, rules);
             MutableBill bill = bills.computeIfAbsent(attribution.anchorId(), id -> new MutableBill());
             bill.orders++;
             bill.product = bill.product.add(line.productCommission());
@@ -258,7 +264,7 @@ public class AnchorWeekService {
     private List<SaleRow> loadSales(LocalDateTime from, LocalDateTime to) {
         return jdbc.query("""
                 SELECT sub_order_no, pay_time, product_name, spec, qty, payable, freight, refund_amount,
-                       after_sale_status, talent_id, channel_code
+                       after_sale_status, talent_id, channel_code, remark
                 FROM anc_sale_line
                 WHERE is_active = 1 AND traffic_type = ? AND pay_time >= ? AND pay_time < ?
                 """, (rs, row) -> new SaleRow(
@@ -272,7 +278,8 @@ public class AnchorWeekService {
                 rs.getBigDecimal("refund_amount"),
                 rs.getString("after_sale_status"),
                 rs.getString("talent_id"),
-                rs.getString("channel_code")),
+                rs.getString("channel_code"),
+                rs.getString("remark")),
                 AnchorWeekCalculator.TRAFFIC_LIVE, Timestamp.valueOf(from), Timestamp.valueOf(to));
     }
 
@@ -312,6 +319,34 @@ public class AnchorWeekService {
                 number(rs.getObject("summary_fan_count")),
                 number(rs.getObject("confirmed_fan_count"))),
                 Timestamp.valueOf(from), Timestamp.valueOf(to));
+    }
+
+    /** 排班写到 14:00，实际直播到 14:23 时，超时支付的订单仍算这场。 */
+    private Map<Long, LocalDateTime> loadLiveEnds(LocalDateTime from, LocalDateTime to) {
+        Map<Long, LocalDateTime> ends = new HashMap<>();
+        jdbc.query("""
+                SELECT schedule_id, MAX(live_end) AS live_end
+                FROM anc_live_session
+                WHERE is_active = 1 AND schedule_id IS NOT NULL AND live_start >= ? AND live_start < ?
+                GROUP BY schedule_id
+                """, rs -> {
+            Timestamp end = rs.getTimestamp("live_end");
+            if (end != null) {
+                ends.put(rs.getLong("schedule_id"), end.toLocalDateTime());
+            }
+        }, Timestamp.valueOf(from), Timestamp.valueOf(to));
+        return ends;
+    }
+
+    private static List<Session> widenByLiveEnd(List<Session> sessions, Map<Long, LocalDateTime> liveEnds) {
+        return sessions.stream().map(session -> {
+            LocalDateTime liveEnd = liveEnds.get(session.id());
+            if (liveEnd != null && liveEnd.isAfter(session.end())) {
+                return new Session(session.id(), session.anchorId(), session.channelCode(), session.start(), liveEnd,
+                        session.summaryFanCount(), session.confirmedFanCount());
+            }
+            return session;
+        }).toList();
     }
 
     private Map<LocalDateTime, Integer> loadRawFans(LocalDateTime from, LocalDateTime to) {
@@ -462,7 +497,7 @@ public class AnchorWeekService {
 
     private record SaleRow(String subOrderNo, LocalDateTime payTime, String productName, String spec, BigDecimal qty,
                            BigDecimal payable, BigDecimal freight, BigDecimal refundAmount, String afterSaleStatus,
-                           String talentId, String channelCode) {
+                           String talentId, String channelCode, String remark) {
     }
 
     private static final class MutableBill {

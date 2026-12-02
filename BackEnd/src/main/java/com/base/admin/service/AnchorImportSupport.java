@@ -67,7 +67,8 @@ public final class AnchorImportSupport {
     public record SaleRow(String parentOrderNo, String subOrderNo, LocalDateTime payTime, String productName,
                           String spec, BigDecimal qty, BigDecimal unitPrice, BigDecimal payable, BigDecimal freight,
                           String orderStatus, String talentId, String talentName, String afterSaleStatus,
-                          String trafficType, String shopName, String channelCode, String anchorName) {
+                          String trafficType, String shopName, String channelCode, String anchorName,
+                          String merchantRemark) {
     }
 
     public record RefundRow(String afterSaleNo, String orderNo, String subOrderNo, String productName,
@@ -222,7 +223,8 @@ public final class AnchorImportSupport {
                     blank(cell(row, found.cols.get("traffic"), fmt), "直播"),
                     cell(row, found.cols.get("shop"), fmt),
                     channel,
-                    cell(row, found.cols.get("anchor"), fmt)));
+                    cell(row, found.cols.get("anchor"), fmt),
+                    cell(row, found.cols.get("merchantRemark"), fmt)));
         }
         return rows;
     }
@@ -759,6 +761,7 @@ public final class AnchorImportSupport {
         return switch (value) {
             case "主播姓名", "主播" -> "anchor";
             case "手机", "手机号" -> "phone";
+            case "商家备注" -> "merchantRemark";
             case "备注" -> "remark";
             case "状态" -> "status";
             case "主订单编号", "订单号" -> "parentOrder";
@@ -965,6 +968,26 @@ public final class AnchorImportSupport {
             }
         }
         return best;
+    }
+
+    /** 商家备注只留运营写的部位和公斤，去掉后面的收件人和电话。 */
+    public static String merchantNote(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String note = raw;
+        int at = note.indexOf("运营备注");
+        if (at >= 0) {
+            note = note.substring(at + "运营备注".length());
+        }
+        note = note.replaceFirst("^[：:\\s]+", "");
+        int bar = note.indexOf('|');
+        if (bar >= 0) {
+            note = note.substring(0, bar);
+        }
+        note = note.replaceAll("1\\d{10}.*", "");
+        note = note.replaceAll("[,，]\\s*[\\u4e00-\\u9fa5]{1,4}\\s*$", "");
+        return note.trim();
     }
 
     private static String plain(String raw) {

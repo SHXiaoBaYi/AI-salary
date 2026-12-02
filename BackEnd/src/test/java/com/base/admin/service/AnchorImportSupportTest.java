@@ -255,6 +255,14 @@ class AnchorImportSupportTest {
         assertNull(AnchorWeekCalculator.matchSession(LocalDateTime.of(2026, 11, 23, 11, 27, 22), "", List.of(noon)));
     }
 
+    @Test
+    void merchantNoteDropsPhoneAndAddress() {
+        String note = AnchorImportSupport.merchantNote(
+                "|已登表|SF1 运营备注：一公斤北疆羊排|张雯，18413023681-7255，新疆维吾尔自治区 乌鲁木齐市");
+        assertEquals("一公斤北疆羊排", note);
+        assertTrue(!note.contains("18413023681"));
+    }
+
     private static void put(Sheet sheet, Row row, String header, String value) {
         Row head = sheet.getRow(0);
         for (int c = 0; c < head.getLastCellNum(); c++) {

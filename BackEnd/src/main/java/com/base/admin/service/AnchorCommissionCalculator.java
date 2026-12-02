@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,7 +19,10 @@ public final class AnchorCommissionCalculator {
     private static final BigDecimal THOUSAND = new BigDecimal("1000");
     private static final BigDecimal JIN = new BigDecimal("500");
     private static final Pattern WEIGHT = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(千克|公斤|kg|KG|Kg|克|g|G|斤)");
+    private static final Pattern CN_WEIGHT = Pattern.compile("([一二两三四五六七八九十])\\s*(千克|公斤|kg|KG|Kg|克|g|G|斤)");
     private static final Pattern MULT = Pattern.compile("[*xX×]\\s*(\\d+(?:\\.\\d+)?)");
+    /** 分类词只在品名本身就是这个词时命中，避免「随机蔬菜」抢走肉蔬套餐。 */
+    private static final Set<String> GENERIC = Set.of("蔬菜", "水果", "果蔬", "熟食", "组合");
 
     private AnchorCommissionCalculator() {
     }
@@ -113,13 +117,57 @@ public final class AnchorCommissionCalculator {
         int bestLength = -1;
         for (ProductRule rule : rules) {
             String keyword = normalizeName(rule.keyword());
-            if (keyword.isEmpty() || !name.contains(keyword) || keyword.length() <= bestLength) {
+            if (keyword.isEmpty() || keyword.length() <= bestLength) {
+                continue;
+            }
+            boolean hit = GENERIC.contains(keyword) ? name.equals(keyword) : name.contains(keyword);
+            if (!hit) {
                 continue;
             }
             best = rule;
             bestLength = keyword.length();
         }
         return best;
+    }
+
+    /**
+     * 按核算明细把一行销售归到单品标准。礼盒看标题里的品名；两个精品同时出现则按件相加；
+     * 肉蔬套餐按组合公斤；同城现切、褐牛、北疆看规格和商家备注，归到冷鲜公斤；没有公斤数的火锅归熟食。
+     */
+    public static ProductRule classify(String productName, String spec, String remark, List<ProductRule> rules) {
+        if (rules == null || rules.isEmpty()) {
+            return null;
+        }
+        String title = normalizeName(productName);
+        String specText = spec == null ? "" : spec;
+        String note = remark == null ? "" : remark;
+        String text = normalizeName(title + specText + note);
+        if (text.contains("火锅") && sellingGrams(specText, note) == null) {
+            ProductRule cooked = findRule(rules, "熟食");
+            if (cooked != null) {
+                return cooked;
+            }
+        }
+        List<ProductRule> pieces = pieceHits(text, rules);
+        if (pieces.size() >= 2) {
+            BigDecimal sum = pieces.stream().map(rule -> rule.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            String joined = pieces.stream().map(ProductRule::keyword).reduce((left, right) -> left + "+" + right).orElse("组合");
+            return new ProductRule(joined, "premium", sum, "piece", true);
+        }
+        if (title.contains("套餐") || title.contains("肉蔬")) {
+            ProductRule cold = coldRule(rules);
+            if (cold != null) {
+                return new ProductRule("组合", "combo", cold.amount, "kg", true);
+            }
+        }
+        ProductRule named = match(productName, rules);
+        if (named != null) {
+            return named;
+        }
+        if (freshCut(text) && sellingGrams(specText, note) != null) {
+            return coldRule(rules);
+        }
+        return null;
     }
 
     public static String normalizeName(String name) {
@@ -130,31 +178,38 @@ public final class AnchorCommissionCalculator {
     }
 
     /**
-     * 从商品规格解析单件克重。识别克、千克、公斤、斤；紧跟的 *数量 乘进单件克重。
+     * 从商品规格解析单件克重。分号后面的销售重量优先，例如「500克左右/份;2kg」取 2000 克。
+     * 「送」前面的是肉重，例如「1.5kg + 送 350g」取 1500 克。规格没有重量时再看商家备注里的公斤。
      */
     public static BigDecimal gramsPerUnit(String spec) {
-        if (spec == null || spec.isBlank()) {
-            return null;
-        }
-        Matcher matcher = WEIGHT.matcher(spec);
-        if (!matcher.find()) {
-            return null;
-        }
-        BigDecimal value = new BigDecimal(matcher.group(1));
-        BigDecimal grams = switch (matcher.group(2)) {
-            case "千克", "公斤", "kg", "KG", "Kg" -> value.multiply(THOUSAND);
-            case "斤" -> value.multiply(JIN);
-            default -> value;
-        };
-        String rest = spec.substring(matcher.end());
-        Matcher mult = MULT.matcher(rest);
-        if (mult.find()) {
-            String between = rest.substring(0, mult.start());
-            if (!WEIGHT.matcher(between).find() && between.replaceAll("[\\s*xX×]", "").isEmpty()) {
-                grams = grams.multiply(new BigDecimal(mult.group(1)));
+        return sellingGrams(spec, null);
+    }
+
+    public static BigDecimal sellingGrams(String spec, String remark) {
+        String text = spec == null ? "" : spec;
+        int gift = text.indexOf('送');
+        if (gift > 0) {
+            BigDecimal meat = firstWeight(text.substring(0, gift));
+            if (meat != null) {
+                return meat;
             }
         }
-        return grams;
+        int semi = text.lastIndexOf(';');
+        if (semi >= 0) {
+            BigDecimal tail = firstWeight(text.substring(semi + 1));
+            if (tail != null) {
+                return tail;
+            }
+            BigDecimal head = firstWeight(text.substring(0, semi));
+            if (head != null) {
+                return head;
+            }
+        }
+        BigDecimal fromSpec = firstWeight(text);
+        if (fromSpec != null) {
+            return fromSpec;
+        }
+        return firstWeight(remark);
     }
 
     public static BigDecimal netGmv(BigDecimal payable, BigDecimal freight, BigDecimal refund) {
@@ -168,10 +223,16 @@ public final class AnchorCommissionCalculator {
     public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
                                        BigDecimal freight, BigDecimal refund, boolean refundAgreed,
                                        List<ProductRule> rules) {
+        return calcLine(productName, spec, qty, payable, freight, refund, refundAgreed, "", rules);
+    }
+
+    public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
+                                       BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
+                                       List<ProductRule> rules) {
         List<String> notes = new ArrayList<>();
         BigDecimal quantity = qty == null ? BigDecimal.ONE : qty;
-        ProductRule rule = match(productName, rules);
-        BigDecimal grams = gramsPerUnit(spec);
+        ProductRule rule = classify(productName, spec, remark, rules);
+        BigDecimal grams = sellingGrams(spec, remark);
         if (rule != null && rule.gramWeight() != null && rule.gramWeight().signum() > 0) {
             grams = rule.gramWeight();
         }
@@ -275,5 +336,103 @@ public final class AnchorCommissionCalculator {
 
     private static BigDecimal nz(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private static List<ProductRule> pieceHits(String text, List<ProductRule> rules) {
+        List<ProductRule> hits = new ArrayList<>();
+        for (ProductRule rule : rules) {
+            if (!"piece".equals(rule.unit) || !rule.accrue) {
+                continue;
+            }
+            String keyword = normalizeName(rule.keyword());
+            if (keyword.length() < 2 || GENERIC.contains(keyword) || !text.contains(keyword)) {
+                continue;
+            }
+            hits.add(rule);
+        }
+        hits.sort(Comparator.comparingInt((ProductRule rule) -> normalizeName(rule.keyword()).length()).reversed());
+        List<ProductRule> kept = new ArrayList<>();
+        for (ProductRule rule : hits) {
+            String keyword = normalizeName(rule.keyword());
+            boolean covered = kept.stream().anyMatch(item -> normalizeName(item.keyword()).contains(keyword));
+            if (!covered) {
+                kept.add(rule);
+            }
+        }
+        kept.sort(Comparator.comparing(ProductRule::keyword));
+        return kept;
+    }
+
+    private static ProductRule findRule(List<ProductRule> rules, String keyword) {
+        String wanted = normalizeName(keyword);
+        for (ProductRule rule : rules) {
+            if (wanted.equals(normalizeName(rule.keyword()))) {
+                return rule;
+            }
+        }
+        return null;
+    }
+
+    private static ProductRule coldRule(List<ProductRule> rules) {
+        ProductRule cold = findRule(rules, "冷鲜羊肉");
+        return cold != null ? cold : findRule(rules, "北疆羊肉");
+    }
+
+    private static boolean freshCut(String text) {
+        return text.contains("乌市同城") || text.contains("同城") || text.contains("褐牛") || text.contains("北疆")
+                || text.contains("牛肋排") || text.contains("牛腩") || text.contains("牛里脊") || text.contains("牛后腿")
+                || text.contains("羊排") || text.contains("羊蝎子") || text.contains("里脊");
+    }
+
+    private static BigDecimal firstWeight(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        Matcher digit = WEIGHT.matcher(text);
+        Matcher chinese = CN_WEIGHT.matcher(text);
+        boolean hasDigit = digit.find();
+        boolean hasChinese = chinese.find();
+        if (!hasDigit && !hasChinese) {
+            return null;
+        }
+        boolean useChinese = hasChinese && (!hasDigit || chinese.start() < digit.start());
+        BigDecimal value;
+        String unit;
+        int end;
+        if (useChinese) {
+            value = BigDecimal.valueOf(cnValue(chinese.group(1)));
+            unit = chinese.group(2);
+            end = chinese.end();
+        } else {
+            value = new BigDecimal(digit.group(1));
+            unit = digit.group(2);
+            end = digit.end();
+        }
+        BigDecimal grams = switch (unit) {
+            case "千克", "公斤", "kg", "KG", "Kg" -> value.multiply(THOUSAND);
+            case "斤" -> value.multiply(JIN);
+            default -> value;
+        };
+        String rest = text.substring(end);
+        Matcher mult = MULT.matcher(rest);
+        if (mult.find()) {
+            String between = rest.substring(0, mult.start());
+            if (!WEIGHT.matcher(between).find() && !CN_WEIGHT.matcher(between).find()
+                    && between.replaceAll("[\\s*xX×]", "").isEmpty()) {
+                grams = grams.multiply(new BigDecimal(mult.group(1)));
+            }
+        }
+        return grams;
+    }
+
+    private static int cnValue(String token) {
+        if ("十".equals(token)) {
+            return 10;
+        }
+        int index = "一二两三四五六七八九".indexOf(token);
+        if (index < 0) {
+            return 0;
+        }
+        return new int[]{1, 2, 2, 3, 4, 5, 6, 7, 8, 9}[index];
     }
 }

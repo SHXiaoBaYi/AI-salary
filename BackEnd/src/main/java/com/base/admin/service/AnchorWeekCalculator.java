@@ -99,4 +99,13 @@ public final class AnchorWeekCalculator {
     public static boolean agreedRefund(String status) {
         return REFUND_AGREED.equals(status == null ? "" : status.trim());
     }
+
+    /** 销售明细上的售后状态。抖店这列写「退款成功」，售后单上写「同意退款，退款成功」。关闭的不算。 */
+    public static boolean saleRefunded(String status) {
+        String value = status == null ? "" : status.trim();
+        if (value.isEmpty() || "-".equals(value) || value.contains("关闭")) {
+            return false;
+        }
+        return value.contains("退款成功");
+    }
 }
