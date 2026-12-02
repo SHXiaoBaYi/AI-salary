@@ -6,11 +6,14 @@ import com.base.admin.common.PageResult;
 import com.base.admin.common.Result;
 import com.base.admin.domain.dto.AncChannelSaveDTO;
 import com.base.admin.domain.dto.AncPreviewDTO;
+import com.base.admin.domain.dto.AncProductMapDTO;
+import com.base.admin.domain.dto.AncProductMapQueryDTO;
 import com.base.admin.domain.dto.AncProductRateDTO;
 import com.base.admin.domain.dto.AncProductRateQueryDTO;
 import com.base.admin.domain.vo.AncChannelRuleVO;
 import com.base.admin.domain.vo.AncPolicyVO;
 import com.base.admin.domain.vo.AncPreviewVO;
+import com.base.admin.domain.vo.AncProductMapVO;
 import com.base.admin.domain.vo.AncProductRateVO;
 import com.base.admin.service.AnchorCommissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -73,6 +76,31 @@ public class AnchorCommissionController {
     @Log(title = "主播提成标准", businessType = 3)
     public Result<Void> deleteProduct(@PathVariable Long id) {
         anchorCommissionService.deleteProduct(id);
+        return Result.ok();
+    }
+
+    @Operation(summary = "商品映射分页")
+    @PostMapping("/maps/list")
+    @RequiresPermission("payroll:anchor:list")
+    public Result<PageResult<AncProductMapVO>> maps(@RequestBody AncProductMapQueryDTO query) {
+        return Result.ok(anchorCommissionService.pageMaps(query));
+    }
+
+    @Operation(summary = "保存商品映射")
+    @PostMapping("/maps")
+    @RequiresPermission("payroll:anchor:edit")
+    @Log(title = "商品映射", businessType = 1)
+    public Result<Void> saveMap(@Valid @RequestBody AncProductMapDTO dto) {
+        anchorCommissionService.saveMap(dto);
+        return Result.ok();
+    }
+
+    @Operation(summary = "删除商品映射")
+    @DeleteMapping("/maps/{id}")
+    @RequiresPermission("payroll:anchor:edit")
+    @Log(title = "商品映射", businessType = 3)
+    public Result<Void> deleteMap(@PathVariable Long id) {
+        anchorCommissionService.deleteMap(id);
         return Result.ok();
     }
 

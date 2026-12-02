@@ -8,6 +8,7 @@ import com.base.admin.domain.vo.AncWeekResultVO.AncWeekChannelVO;
 import com.base.admin.domain.vo.AncWeekResultVO.AncWeekUnmatchedVO;
 import com.base.admin.exception.BusinessException;
 import com.base.admin.service.AnchorCommissionCalculator.LineResult;
+import com.base.admin.service.AnchorProductMaps.MapRule;
 import com.base.admin.service.AnchorCommissionCalculator.ProductRule;
 import com.base.admin.service.AnchorCommissionCalculator.Tier;
 import com.base.admin.service.AnchorWeekCalculator.Attribution;
@@ -66,13 +67,14 @@ public class AnchorWeekService {
     public AncWeekResultVO settle(AncWeekQueryDTO query) {
         LocalDate day = query.getWeekDate() == null ? LocalDate.now() : query.getWeekDate();
         List<ProductRule> rules = loadRules();
+        List<MapRule> maps = loadMaps();
         Map<Long, String> anchorNames = loadAnchorNames();
         AncWeekResultVO result = new AncWeekResultVO();
         result.setWeekDate(day);
         UnmatchedBag unmatched = new UnmatchedBag();
         List<AncWeekChannelVO> channels = new ArrayList<>();
         for (AncChannelRuleVO channel : selected(query.getChannelCode())) {
-            channels.add(settleChannel(channel, day, rules, anchorNames, unmatched));
+            channels.add(settleChannel(channel, day, rules, maps, anchorNames, unmatched));
         }
         result.setUnmatchedCount(unmatched.count);
         result.setUnmatched(unmatched.rows);
@@ -81,6 +83,7 @@ public class AnchorWeekService {
     }
 
     private AncWeekChannelVO settleChannel(AncChannelRuleVO channel, LocalDate day, List<ProductRule> rules,
+                                            List<MapRule> maps,
                                             Map<Long, String> anchorNames, UnmatchedBag unmatchedBag) {
         LocalDate start = AnchorCommissionCalculator.periodStart(day, channel.getWeekStart());
         LocalDate end = start.plusDays(6);
@@ -123,7 +126,7 @@ public class AnchorWeekService {
                 refundAmount = BigDecimal.ZERO;
             }
             LineResult line = AnchorCommissionCalculator.calcLine(sale.productName, sale.spec, sale.qty,
-                    sale.payable, sale.freight, refundAmount, agreed, sale.remark, rules);
+                    sale.payable, sale.freight, refundAmount, agreed, sale.remark, rules, maps);
             MutableBill bill = bills.computeIfAbsent(attribution.anchorId(), id -> new MutableBill());
             bill.orders++;
             bill.product = bill.product.add(line.productCommission());
@@ -386,6 +389,17 @@ public class AnchorWeekService {
                 """, (rs, row) -> new ProductRule(rs.getString("product_name"), rs.getString("category"),
                 rs.getBigDecimal("amount"), rs.getString("unit"), rs.getInt("accrue") == 1,
                 rs.getBigDecimal("gram_weight")));
+    }
+
+    private List<MapRule> loadMaps() {
+        return jdbc.query("""
+                SELECT sort_no, rule_kind, keyword, unless_keyword, standard_name, category, gram_mode, remark
+                FROM anc_product_map
+                WHERE is_active = 1 AND status = 0
+                ORDER BY sort_no, id
+                """, (rs, row) -> new MapRule(rs.getInt("sort_no"), rs.getString("rule_kind"), rs.getString("keyword"),
+                rs.getString("unless_keyword"), rs.getString("standard_name"), rs.getString("category"),
+                rs.getString("gram_mode"), rs.getString("remark")));
     }
 
     private Map<Long, String> loadAnchorNames() {

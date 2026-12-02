@@ -19,6 +19,9 @@ public final class AnchorCommissionCalculator {
     private static final BigDecimal THOUSAND = new BigDecimal("1000");
     private static final BigDecimal JIN = new BigDecimal("500");
     private static final Pattern WEIGHT = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(千克|公斤|kg|KG|Kg|克|g|G|斤)");
+    private static final Pattern HALF_KG = Pattern.compile("半\\s*(千克|公斤|kg|KG|Kg)");
+    private static final Pattern MEAT_MARK = Pattern.compile("肉\\s*(\\d+(?:\\.\\d+)?)\\s*(克|g|G)");
+    private static final Pattern BOX_GRAMS = Pattern.compile("(\\d+)\\s*盒\\s*[（(]\\s*(\\d+(?:\\.\\d+)?)\\s*(g|克)");
     private static final Pattern CN_WEIGHT = Pattern.compile("([一二两三四五六七八九十])\\s*(千克|公斤|kg|KG|Kg|克|g|G|斤)");
     private static final Pattern MULT = Pattern.compile("[*xX×]\\s*(\\d+(?:\\.\\d+)?)");
     /** 分类词只在品名本身就是这个词时命中，避免「随机蔬菜」抢走肉蔬套餐。 */
@@ -170,6 +173,25 @@ public final class AnchorCommissionCalculator {
         return null;
     }
 
+    /** 一行里出现的按件标准。两个及以上则金额相加，例如羊鲜鲜 + 胡杨鸽。 */
+    public static ProductRule bundlePieces(String productName, String spec, String remark, List<ProductRule> rules) {
+        if (rules == null || rules.isEmpty()) {
+            return null;
+        }
+        String text = normalizeName((productName == null ? "" : productName)
+                + (spec == null ? "" : spec) + (remark == null ? "" : remark));
+        List<ProductRule> pieces = pieceHits(text, rules);
+        if (pieces.size() >= 2) {
+            BigDecimal sum = pieces.stream().map(rule -> rule.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            String joined = pieces.stream().map(ProductRule::keyword).reduce((left, right) -> left + "+" + right).orElse("组合");
+            return new ProductRule(joined, "premium", sum, "piece", true);
+        }
+        if (pieces.size() == 1) {
+            return pieces.get(0);
+        }
+        return null;
+    }
+
     public static String normalizeName(String name) {
         if (name == null) {
             return "";
@@ -212,6 +234,50 @@ public final class AnchorCommissionCalculator {
         return firstWeight(remark);
     }
 
+    /**
+     * 映射表用的肉重。配菜、随送蔬菜不计入；临时链接和小巴依小羊/牛肉把多处肉重相加；
+     * 规格写默认时从品名取公斤；精品卷没有写克重时按 240 克，涮片按 200 克。
+     */
+    public static BigDecimal meatGrams(String product, String spec) {
+        String title = product == null ? "" : product;
+        String specText = spec == null ? "" : spec;
+        String all = stripThousands(title + " " + specText);
+        if (all.contains("配菜")) {
+            Matcher marked = MEAT_MARK.matcher(all);
+            if (marked.find()) {
+                return new BigDecimal(marked.group(1));
+            }
+        }
+        int gift = all.indexOf('送');
+        if (gift > 0) {
+            BigDecimal before = firstWeight(all.substring(0, gift));
+            if (before != null) {
+                return before;
+            }
+        }
+        if (title.contains("小巴依小羊") || title.contains("临时链接")) {
+            BigDecimal sum = sumMeatSegments(all);
+            if (sum != null) {
+                return sum;
+            }
+        }
+        BigDecimal fromSpec = specSellingGrams(specText);
+        if (fromSpec != null) {
+            return fromSpec;
+        }
+        BigDecimal fromTitle = firstWeight(stripThousands(title));
+        if (fromTitle != null) {
+            return fromTitle;
+        }
+        if (all.contains("精品牛肉卷") || all.contains("精品羊肉卷") || all.contains("原切羊肉卷")) {
+            return new BigDecimal("240");
+        }
+        if (all.contains("涮片")) {
+            return new BigDecimal("200");
+        }
+        return null;
+    }
+
     public static BigDecimal netGmv(BigDecimal payable, BigDecimal freight, BigDecimal refund) {
         BigDecimal net = nz(payable).subtract(nz(freight)).subtract(nz(refund));
         if (net.signum() < 0) {
@@ -229,10 +295,24 @@ public final class AnchorCommissionCalculator {
     public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
                                        BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
                                        List<ProductRule> rules) {
+        return calcLine(productName, spec, qty, payable, freight, refund, refundAgreed, remark, rules, List.of());
+    }
+
+    public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
+                                       BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
+                                       List<ProductRule> rules, List<AnchorProductMaps.MapRule> maps) {
         List<String> notes = new ArrayList<>();
         BigDecimal quantity = qty == null ? BigDecimal.ONE : qty;
-        ProductRule rule = classify(productName, spec, remark, rules);
-        BigDecimal grams = sellingGrams(spec, remark);
+        ProductRule rule;
+        BigDecimal grams;
+        if (maps != null && !maps.isEmpty()) {
+            AnchorProductMaps.Hit hit = AnchorProductMaps.resolve(productName, spec, remark, maps, rules);
+            rule = hit.rule();
+            grams = hit.grams();
+        } else {
+            rule = classify(productName, spec, remark, rules);
+            grams = sellingGrams(spec, remark);
+        }
         if (rule != null && rule.gramWeight() != null && rule.gramWeight().signum() > 0) {
             grams = rule.gramWeight();
         }
@@ -382,6 +462,80 @@ public final class AnchorCommissionCalculator {
         return text.contains("乌市同城") || text.contains("同城") || text.contains("褐牛") || text.contains("北疆")
                 || text.contains("牛肋排") || text.contains("牛腩") || text.contains("牛里脊") || text.contains("牛后腿")
                 || text.contains("羊排") || text.contains("羊蝎子") || text.contains("里脊");
+    }
+
+    private static BigDecimal specSellingGrams(String spec) {
+        if (spec == null || spec.isBlank() || "默认".equals(spec)) {
+            return null;
+        }
+        int semi = spec.lastIndexOf(';');
+        if (semi >= 0) {
+            BigDecimal tail = firstWeight(spec.substring(semi + 1));
+            if (tail != null) {
+                return tail;
+            }
+            BigDecimal head = firstWeight(spec.substring(0, semi));
+            if (head != null) {
+                return head;
+            }
+        }
+        if (spec.contains("打理方式")) {
+            return null;
+        }
+        return firstWeight(spec);
+    }
+
+    private static BigDecimal sumMeatSegments(String text) {
+        BigDecimal sum = BigDecimal.ZERO;
+        int hits = 0;
+        for (String part : text.split("[；;，,]")) {
+            if (part.contains("菜") && !part.contains("肉") && !part.contains("牛") && !part.contains("羊")) {
+                continue;
+            }
+            BigDecimal box = boxGrams(part);
+            BigDecimal weight = box != null ? box : allWeights(part);
+            if (weight != null) {
+                sum = sum.add(weight);
+                hits++;
+            }
+        }
+        return hits == 0 ? null : sum;
+    }
+
+    private static BigDecimal boxGrams(String text) {
+        Matcher box = BOX_GRAMS.matcher(text);
+        if (!box.find()) {
+            return null;
+        }
+        return new BigDecimal(box.group(2)).multiply(new BigDecimal(box.group(1)));
+    }
+
+    private static BigDecimal allWeights(String text) {
+        BigDecimal sum = BigDecimal.ZERO;
+        int hits = 0;
+        Matcher half = HALF_KG.matcher(text);
+        while (half.find()) {
+            sum = sum.add(new BigDecimal("500"));
+            hits++;
+        }
+        Matcher digit = WEIGHT.matcher(text);
+        while (digit.find()) {
+            sum = sum.add(weightToGrams(new BigDecimal(digit.group(1)), digit.group(2)));
+            hits++;
+        }
+        return hits == 0 ? null : sum;
+    }
+
+    private static BigDecimal weightToGrams(BigDecimal value, String unit) {
+        return switch (unit) {
+            case "千克", "公斤", "kg", "KG", "Kg" -> value.multiply(THOUSAND);
+            case "斤" -> value.multiply(JIN);
+            default -> value;
+        };
+    }
+
+    private static String stripThousands(String text) {
+        return text == null ? "" : text.replaceAll("(?<=\\d),(?=\\d)", "");
     }
 
     private static BigDecimal firstWeight(String text) {

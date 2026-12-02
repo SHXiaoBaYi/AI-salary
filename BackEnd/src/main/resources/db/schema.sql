@@ -572,6 +572,26 @@ CREATE TABLE IF NOT EXISTS anc_product_rate (
   KEY idx_anc_product_name (product_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播单品提成标准';
 
+CREATE TABLE IF NOT EXISTS anc_product_map (
+  id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  sort_no         INT          NOT NULL DEFAULT 0      COMMENT '排序，小的先命中',
+  rule_kind       VARCHAR(16)  NOT NULL                COMMENT 'keyword关键字 alias别名 piece品名 meat现切',
+  keyword         VARCHAR(100) NOT NULL DEFAULT ''     COMMENT '选购商品或规格里要出现的词',
+  unless_keyword  VARCHAR(100) NOT NULL DEFAULT ''     COMMENT '出现这个词则跳过本条',
+  standard_name   VARCHAR(200) NOT NULL DEFAULT ''     COMMENT '单品标准品名',
+  category        VARCHAR(16)  NOT NULL DEFAULT ''     COMMENT 'premium/cold/combo/cooked/produce/other',
+  gram_mode       VARCHAR(8)   NOT NULL DEFAULT 'none' COMMENT 'meat肉重 piece按件 none不取克重',
+  status          TINYINT      NOT NULL DEFAULT 0      COMMENT '0正常 1停用',
+  remark          VARCHAR(500) NOT NULL DEFAULT ''     COMMENT '备注',
+  create_by       VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
+  create_time     DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  update_by       VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
+  update_time     DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  is_active       TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+  PRIMARY KEY (id),
+  KEY idx_anc_product_map_sort (sort_no, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='选购商品到单品标准的映射';
+
 CREATE TABLE IF NOT EXISTS anc_channel_rule (
   id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
   channel_code    VARCHAR(32)  NOT NULL                COMMENT 'hour/flagship',

@@ -51,6 +51,8 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncFanDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncFanQueryDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncLiveQueryDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncPreviewDTO.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncProductMapDTO.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncProductMapQueryDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncProductRateDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncProductRateQueryDTO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\dto\AncRefundDTO.java
@@ -117,6 +119,7 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyExampleVO.j
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyStepVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPolicyVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncPreviewVO.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncProductMapVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncProductRateVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncRefundVO.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\domain\vo\AncSaleLineVO.java
@@ -179,6 +182,7 @@ D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorCommissionServic
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorImportService.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorImportSupport.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorLiveService.java
+D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorProductMaps.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorRosterService.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorWeekCalculator.java
 D:\AI-salary\BackEnd\src\main\java\com\base\admin\service\AnchorWeekService.java

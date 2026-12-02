@@ -3,16 +3,20 @@ package com.base.admin.service;
 import com.base.admin.common.PageResult;
 import com.base.admin.domain.dto.AncChannelSaveDTO;
 import com.base.admin.domain.dto.AncPreviewDTO;
+import com.base.admin.domain.dto.AncProductMapDTO;
+import com.base.admin.domain.dto.AncProductMapQueryDTO;
 import com.base.admin.domain.dto.AncProductRateDTO;
 import com.base.admin.domain.dto.AncProductRateQueryDTO;
 import com.base.admin.domain.dto.AncTierDTO;
 import com.base.admin.domain.vo.AncChannelRuleVO;
 import com.base.admin.domain.vo.AncPolicyVO;
 import com.base.admin.domain.vo.AncPreviewVO;
+import com.base.admin.domain.vo.AncProductMapVO;
 import com.base.admin.domain.vo.AncProductRateVO;
 import com.base.admin.domain.vo.AncTierVO;
 import com.base.admin.exception.BusinessException;
 import com.base.admin.service.AnchorCommissionCalculator.LineResult;
+import com.base.admin.service.AnchorProductMaps.MapRule;
 import com.base.admin.service.AnchorCommissionCalculator.ProductRule;
 import com.base.admin.service.AnchorCommissionCalculator.Tier;
 import com.base.admin.util.SecurityUtils;
@@ -23,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
@@ -37,6 +43,8 @@ import java.util.Set;
 public class AnchorCommissionService {
 
     private static final Set<String> CATEGORIES = Set.of("premium", "cold", "combo", "cooked", "produce", "other", "trial");
+    private static final Set<String> MAP_KINDS = Set.of("keyword", "alias", "piece", "meat");
+    private static final Set<String> GRAM_MODES = Set.of("meat", "piece", "none");
     private static final Set<String> UNITS = Set.of("piece", "kg");
     private static final BigDecimal MAX_GMV_RATE = BigDecimal.ONE;
     private static final BigDecimal MAX_FAN_RATE = new BigDecimal("1000");
@@ -150,6 +158,105 @@ public class AnchorCommissionService {
         }
     }
 
+    public PageResult<AncProductMapVO> pageMaps(AncProductMapQueryDTO query) {
+        int pageNum = query.getPageNum() == null || query.getPageNum() < 1 ? 1 : query.getPageNum();
+        int pageSize = query.getPageSize() == null || query.getPageSize() < 1 ? 10 : Math.min(query.getPageSize(), 200);
+        StringBuilder where = new StringBuilder(" WHERE is_active = 1");
+        List<Object> args = new ArrayList<>();
+        if (StringUtils.hasText(query.getKeyword())) {
+            where.append(" AND (keyword LIKE ? OR standard_name LIKE ? OR remark LIKE ?)");
+            String like = "%" + query.getKeyword().trim() + "%";
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        if (StringUtils.hasText(query.getCategory())) {
+            where.append(" AND category = ?");
+            args.add(query.getCategory().trim());
+        }
+        if (query.getStatus() != null) {
+            where.append(" AND status = ?");
+            args.add(query.getStatus());
+        }
+        Long total = jdbc.queryForObject("SELECT COUNT(1) FROM anc_product_map" + where, Long.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(pageSize);
+        pageArgs.add((pageNum - 1) * pageSize);
+        List<AncProductMapVO> rows = jdbc.query("""
+                SELECT id, sort_no, rule_kind, keyword, unless_keyword, standard_name, category, gram_mode, status, remark
+                FROM anc_product_map
+                """ + where + " ORDER BY sort_no, id LIMIT ? OFFSET ?",
+                (rs, row) -> mapRuleVo(rs), pageArgs.toArray());
+        return new PageResult<>(total == null ? 0 : total, rows);
+    }
+
+    public List<MapRule> activeMaps() {
+        return jdbc.query("""
+                SELECT sort_no, rule_kind, keyword, unless_keyword, standard_name, category, gram_mode, remark
+                FROM anc_product_map
+                WHERE is_active = 1 AND status = 0
+                ORDER BY sort_no, id
+                """, (rs, row) -> new MapRule(rs.getInt("sort_no"), rs.getString("rule_kind"), rs.getString("keyword"),
+                rs.getString("unless_keyword"), rs.getString("standard_name"), rs.getString("category"),
+                rs.getString("gram_mode"), rs.getString("remark")));
+    }
+
+    @Transactional
+    public void saveMap(AncProductMapDTO dto) {
+        String kind = dto.getRuleKind() == null ? "" : dto.getRuleKind().trim();
+        if (!MAP_KINDS.contains(kind)) {
+            throw new BusinessException("规则类型不正确");
+        }
+        String gramMode = dto.getGramMode() == null ? "" : dto.getGramMode().trim();
+        if (!GRAM_MODES.contains(gramMode)) {
+            throw new BusinessException("克重算法不正确");
+        }
+        String category = dto.getCategory() == null ? "" : dto.getCategory().trim();
+        if (!category.isEmpty() && !CATEGORIES.contains(category)) {
+            throw new BusinessException("分类不正确");
+        }
+        String keyword = dto.getKeyword() == null ? "" : dto.getKeyword().trim();
+        if (("keyword".equals(kind) || "alias".equals(kind)) && keyword.isEmpty()) {
+            throw new BusinessException("请填写关键字");
+        }
+        int status = dto.getStatus() == null ? 0 : dto.getStatus();
+        if (status != 0 && status != 1) {
+            throw new BusinessException("状态不正确");
+        }
+        int sortNo = dto.getSortNo() == null ? 0 : dto.getSortNo();
+        String unless = dto.getUnlessKeyword() == null ? "" : dto.getUnlessKeyword().trim();
+        String standard = dto.getStandardName() == null ? "" : dto.getStandardName().trim();
+        String remark = dto.getRemark() == null ? "" : dto.getRemark().trim();
+        String user = currentUser();
+        if (dto.getId() == null) {
+            jdbc.update("""
+                    INSERT INTO anc_product_map
+                      (sort_no, rule_kind, keyword, unless_keyword, standard_name, category, gram_mode, status, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    """, sortNo, kind, keyword, unless, standard, category, gramMode, status, remark, user);
+            return;
+        }
+        int rows = jdbc.update("""
+                UPDATE anc_product_map
+                SET sort_no = ?, rule_kind = ?, keyword = ?, unless_keyword = ?, standard_name = ?, category = ?,
+                    gram_mode = ?, status = ?, remark = ?, update_by = ?
+                WHERE id = ? AND is_active = 1
+                """, sortNo, kind, keyword, unless, standard, category, gramMode, status, remark, user, dto.getId());
+        if (rows == 0) {
+            throw new BusinessException("映射规则不存在");
+        }
+    }
+
+    @Transactional
+    public void deleteMap(Long id) {
+        int rows = jdbc.update("""
+                UPDATE anc_product_map SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
+                """, currentUser(), id);
+        if (rows == 0) {
+            throw new BusinessException("映射规则不存在");
+        }
+    }
+
     public List<AncChannelRuleVO> channels() {
         List<AncChannelRuleVO> channels = jdbc.query("""
                 SELECT id, channel_code, channel_name, week_start, effective_from, effective_to, remark, status, sort_order
@@ -226,7 +333,7 @@ public class AnchorCommissionService {
                 rs.getBigDecimal("gram_weight")));
         LineResult line = AnchorCommissionCalculator.calcLine(dto.getProductName(), dto.getSpec(), dto.getQty(),
                 dto.getPayable(), dto.getFreight(), dto.getRefundAmount(), Boolean.TRUE.equals(dto.getRefundAgreed()),
-                rules);
+                "", rules, activeMaps());
         List<String> notes = new ArrayList<>(line.notes());
         BigDecimal extra = AnchorCommissionCalculator.ZERO;
         BigDecimal fanPay = AnchorCommissionCalculator.ZERO;
@@ -381,6 +488,35 @@ public class AnchorCommissionService {
         vo.setStatus(status);
         vo.setRemark(remark);
         vo.setGramWeight(gramWeight);
+        return vo;
+    }
+
+    private static AncProductMapVO mapRuleVo(ResultSet rs) throws SQLException {
+        AncProductMapVO vo = new AncProductMapVO();
+        vo.setId(rs.getLong("id"));
+        vo.setSortNo(rs.getInt("sort_no"));
+        vo.setRuleKind(rs.getString("rule_kind"));
+        vo.setRuleKindLabel(switch (vo.getRuleKind()) {
+            case "keyword" -> "关键字";
+            case "alias" -> "别名";
+            case "piece" -> "标准品名";
+            case "meat" -> "现切";
+            default -> vo.getRuleKind();
+        });
+        vo.setKeyword(rs.getString("keyword"));
+        vo.setUnlessKeyword(rs.getString("unless_keyword"));
+        vo.setStandardName(rs.getString("standard_name"));
+        vo.setCategory(rs.getString("category"));
+        vo.setCategoryLabel(AnchorCommissionCalculator.categoryLabel(vo.getCategory()));
+        vo.setGramMode(rs.getString("gram_mode"));
+        vo.setGramModeLabel(switch (vo.getGramMode()) {
+            case "meat" -> "肉重";
+            case "piece" -> "按件";
+            case "none" -> "不取克重";
+            default -> vo.getGramMode();
+        });
+        vo.setStatus(rs.getInt("status"));
+        vo.setRemark(rs.getString("remark"));
         return vo;
     }
 

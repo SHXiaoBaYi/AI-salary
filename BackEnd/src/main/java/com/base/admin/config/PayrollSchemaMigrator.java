@@ -1,5 +1,6 @@
 package com.base.admin.config;
 
+import com.base.admin.service.AnchorProductMaps;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -982,6 +983,8 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 """);
         ensureRefundColumns();
         restoreStandardProducts();
+        ensureProductMap();
+        seedProductMaps();
         seedAnchorChannel("hour", "抖音小时达", 6, "2026-04-11",
                 "原表标题为 2026.4.11-2026.5.15。后续周核算仍沿用，截止日留空。周界按周六至周五补齐。",
                 1,
@@ -1014,7 +1017,9 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 (314, '新增粉丝', 420, 5, 'anchor/fan', 'anchor/fan/index', 'C', 'payroll:anchor:list', 'UserAddOutlined', 0, 0, '剔除 49136593613', 1),
                 (315, '新增粉丝编辑', 314, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
                 (318, '直播详情', 420, 6, 'anchor/live', 'anchor/live/index', 'C', 'payroll:anchor:list', 'VideoCameraOutlined', 0, 0, '每场直播的原始明细，按开播时间挂排班', 1),
-                (319, '直播详情删除', 318, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1)
+                (319, '直播详情删除', 318, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1),
+                (320, '商品映射', 410, 16, 'anchor/map', 'anchor/map/index', 'C', 'payroll:anchor:list', 'ApartmentOutlined', 0, 0, '选购商品归到单品标准', 1),
+                (321, '商品映射编辑', 320, 1, '', '', 'F', 'payroll:anchor:edit', '#', 0, 0, '', 1)
                 ON DUPLICATE KEY UPDATE
                   component = VALUES(component),
                   menu_type = VALUES(menu_type),
@@ -1023,11 +1028,11 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 """);
         jdbc.update("""
                 INSERT IGNORE INTO sys_role_menu (role_id, menu_id, is_active)
-                SELECT 1, menu_id, 1 FROM sys_menu WHERE menu_id BETWEEN 301 AND 319 OR menu_id = 402
+                SELECT 1, menu_id, 1 FROM sys_menu WHERE menu_id BETWEEN 301 AND 321 OR menu_id = 402
                 """);
         jdbc.update("""
                 UPDATE sys_role_menu SET is_active = 1
-                WHERE role_id = 1 AND (menu_id BETWEEN 301 AND 319 OR menu_id = 402)
+                WHERE role_id = 1 AND (menu_id BETWEEN 301 AND 321 OR menu_id = 402)
                 """);
         jdbc.update("UPDATE sys_menu SET is_active = 0 WHERE menu_id IN (200, 300)");
         jdbc.update("UPDATE sys_menu SET remark = '单品提成标准' WHERE menu_id = 301");
@@ -1048,8 +1053,8 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
         insertRoleIfAbsent("运营助理", "ops_assistant", 5, "维护主播档案、订单、退款、排班和粉丝");
         grantRoleMenus("exec", "400,401,402,305");
         grantRoleMenus("finance_assistant",
-                "410,201,202,207,208,209,210,219,220,203,204,205,206,211,212,221,222,213,214,215,216,223,224,217,218,301,302,303,304,316,317,318");
-        grantRoleMenus("ops_assistant", "420,306,307,308,309,310,311,312,313,314,315,318,319");
+                "410,201,202,207,208,209,210,219,220,203,204,205,206,211,212,221,222,213,214,215,216,223,224,217,218,301,302,303,304,316,317,318,320,321");
+        grantRoleMenus("ops_assistant", "420,306,307,308,309,310,311,312,313,314,315,318,319,320,321");
     }
 
     private void insertRoleIfAbsent(String roleName, String roleKey, int sortOrder, String remark) {
@@ -1204,12 +1209,56 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
             {27, "胡杨鸽", "premium", "1", "piece", 1, ""},
             {28, "羊鲜鲜", "premium", "0.5", "piece", 1, ""},
             {29, "冰碴驹俐尝鲜款", "premium", "2", "piece", 1, ""},
+            {30, "南疆羊肉", "cold", "2", "kg", 1, "映射表品名，2元/公斤"},
+            {31, "乳羔羊精品羊排", "premium", "2", "piece", 1, "标题写乳羔羊羊排时也用这条"},
+            {32, "6月龄土鸡", "premium", "0", "piece", 0, "映射表只有已退款行，补上单价并把计提打开"},
             {90, "熟食", "cooked", "0", "piece", 0, "原表规定熟食不核算提成"},
             {91, "果蔬", "produce", "0", "piece", 0, ""},
             {92, "蔬菜", "produce", "0", "piece", 0, "补齐：与果蔬同一口径"},
             {93, "水果", "produce", "0", "piece", 0, ""},
             {94, "组合", "combo", "0", "kg", 1, "原表没有组合商品和单价。未命中更长单品时按公斤公式，标准为 0"}
     };
+
+    private void ensureProductMap() {
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS anc_product_map (
+                  id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+                  sort_no         INT          NOT NULL DEFAULT 0      COMMENT '排序，小的先命中',
+                  rule_kind       VARCHAR(16)  NOT NULL                COMMENT 'keyword关键字 alias别名 piece品名 meat现切',
+                  keyword         VARCHAR(100) NOT NULL DEFAULT ''     COMMENT '选购商品或规格里要出现的词',
+                  unless_keyword  VARCHAR(100) NOT NULL DEFAULT ''     COMMENT '出现这个词则跳过本条',
+                  standard_name   VARCHAR(200) NOT NULL DEFAULT ''     COMMENT '单品标准品名',
+                  category        VARCHAR(16)  NOT NULL DEFAULT ''     COMMENT 'premium/cold/combo/cooked/produce/other',
+                  gram_mode       VARCHAR(8)   NOT NULL DEFAULT 'none' COMMENT 'meat肉重 piece按件 none不取克重',
+                  status          TINYINT      NOT NULL DEFAULT 0      COMMENT '0正常 1停用',
+                  remark          VARCHAR(500) NOT NULL DEFAULT ''     COMMENT '备注',
+                  create_by       VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
+                  create_time     DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                  update_by       VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
+                  update_time     DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                  is_active       TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+                  PRIMARY KEY (id),
+                  KEY idx_anc_product_map_sort (sort_no, status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='选购商品到单品标准的映射'
+                """);
+    }
+
+    /** 映射表为空时写入规律。已经有人改过的行不覆盖。 */
+    private void seedProductMaps() {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM anc_product_map WHERE is_active = 1", Integer.class);
+        if (count != null && count > 0) {
+            return;
+        }
+        for (AnchorProductMaps.MapRule rule : AnchorProductMaps.defaults()) {
+            jdbc.update("""
+                    INSERT INTO anc_product_map
+                      (sort_no, rule_kind, keyword, unless_keyword, standard_name, category, gram_mode, status, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 'system', 1)
+                    """, rule.sortNo(), rule.kind(), rule.keyword(), rule.unlessKeyword(), rule.standardName(),
+                    rule.category(), rule.gramMode(), rule.remark());
+        }
+    }
 
     private void ensureColumn(String table, String column, String ddl) {
         Integer exists = jdbc.queryForObject("""

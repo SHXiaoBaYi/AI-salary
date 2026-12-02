@@ -1,3 +1,4 @@
-com\base\admin\service\AnchorCommissionCalculatorTest.class
 com\base\admin\service\AnchorImportSupportTest.class
 com\base\admin\service\AnchorWeekCalculatorTest.class
+com\base\admin\service\AnchorCommissionCalculatorTest.class
+com\base\admin\service\AnchorProductMapTest.class

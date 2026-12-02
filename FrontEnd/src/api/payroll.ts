@@ -603,6 +603,40 @@ export type AncPreview = {
   notes: string[];
 };
 
+export type AncProductMap = {
+  id: number;
+  sortNo: number;
+  ruleKind: string;
+  ruleKindLabel: string;
+  keyword: string;
+  unlessKeyword?: string;
+  standardName: string;
+  category: string;
+  categoryLabel: string;
+  gramMode: string;
+  gramModeLabel: string;
+  status: number;
+  remark?: string;
+};
+
+export function pageAncMapsApi(params: {
+  keyword?: string;
+  category?: string;
+  status?: number;
+  pageNum?: number;
+  pageSize?: number;
+}) {
+  return request.post<unknown, PageResult<AncProductMap>>('/payroll/anchor/maps/list', params);
+}
+
+export function saveAncMapApi(data: Partial<AncProductMap> & { ruleKind: string; gramMode: string }) {
+  return request.post('/payroll/anchor/maps', data);
+}
+
+export function deleteAncMapApi(id: number) {
+  return request.delete(`/payroll/anchor/maps/${id}`);
+}
+
 export function pageAncProductsApi(params: {
   productName?: string;
   category?: string;

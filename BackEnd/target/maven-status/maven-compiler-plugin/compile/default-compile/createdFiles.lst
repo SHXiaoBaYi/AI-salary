@@ -1,4 +1,5 @@
 com\base\admin\controller\SysMenuController.class
+com\base\admin\domain\vo\AncProductMapVO.class
 com\base\admin\domain\dto\PayEmployeeFeeQueryDTO.class
 com\base\admin\service\PayrollEmployeeService$1.class
 com\base\admin\aspect\PermissionAspect.class
@@ -159,6 +160,7 @@ com\base\admin\service\AiChatService.class
 com\base\admin\service\AnchorWeekService.class
 com\base\admin\domain\vo\PayEmployeeFeeVO.class
 com\base\admin\domain\vo\PayWorkCalendarVO.class
+com\base\admin\service\AnchorProductMaps.class
 com\base\admin\domain\dto\AncSaleLineQueryDTO.class
 com\base\admin\config\EnvPublicBaseGuard.class
 com\base\admin\domain\vo\AncSaleLineVO.class
@@ -170,6 +172,7 @@ com\base\admin\domain\vo\SysAiProviderTestVO$SysAiProviderTestVOBuilder.class
 com\base\admin\domain\entity\SysMenu.class
 com\base\admin\domain\vo\PayGradeVO.class
 com\base\admin\mapper\SysAiProviderMapper.class
+com\base\admin\service\AnchorProductMaps$MapRule.class
 com\base\admin\service\PayrollAttendanceSyncService$1.class
 com\base\admin\domain\entity\SysAiProvider.class
 com\base\admin\domain\dto\AncScheduleQueryDTO.class
@@ -204,6 +207,7 @@ com\base\admin\config\AiProperties.class
 com\base\admin\domain\entity\SysRole.class
 com\base\admin\domain\dto\PayGradeDTO.class
 com\base\admin\controller\AnchorWeekController.class
+com\base\admin\domain\dto\AncProductMapDTO.class
 com\base\admin\domain\vo\UserVO.class
 com\base\admin\exception\BusinessException.class
 com\base\admin\service\SysAiProviderService.class
@@ -212,6 +216,7 @@ com\base\admin\service\AnchorCommissionCalculator.class
 com\base\admin\domain\dto\AncRefundQueryDTO.class
 com\base\admin\annotation\Log.class
 com\base\admin\domain\vo\AncPreviewVO.class
+com\base\admin\domain\dto\AncProductMapQueryDTO.class
 com\base\admin\common\Constants.class
 com\base\admin\domain\vo\AncScheduleVO.class
 com\base\admin\mapper\SysRoleMenuMapper.class
@@ -281,6 +286,7 @@ com\base\admin\service\PayrollAttendanceSummaryService.class
 com\base\admin\service\PayrollAttendanceSyncService$Row.class
 com\base\admin\service\PayrollSocialCalcService.class
 com\base\admin\service\AnchorImportSupport$RateRead.class
+com\base\admin\service\AnchorProductMaps$Hit.class
 com\base\admin\domain\entity\SysOperLog.class
 com\base\admin\service\DingTalkAuthService.class
 com\base\admin\domain\dto\PayGradeQueryDTO.class
