@@ -151,6 +151,7 @@ public class AnchorImportService {
             AnchorProductMaps.Hit hit = AnchorProductMaps.resolve(product, spec, remark, maps, standards);
             String standardName = hit.rule() == null || hit.rule().keyword() == null ? "" : trim(hit.rule().keyword(), 200);
             String category = hit.rule() == null || hit.rule().category() == null ? "" : trim(hit.rule().category(), 16);
+            AnchorCommissionCalculator.AccrueBasis basis = AnchorCommissionCalculator.accrueBasis(hit.rule(), hit.grams(), qty);
             Long id = oneLong("SELECT id FROM anc_sale_line WHERE is_active = 1 AND sub_order_no = ? LIMIT 1", row.subOrderNo());
             if (refused(result, "子订单 " + row.subOrderNo() + " ",
                     () -> periodLock.assertSaleWritable(id, row.payTime(), row.channelCode()))) {
@@ -160,42 +161,33 @@ public class AnchorImportService {
                 jdbc.update("""
                         INSERT INTO anc_sale_line
                           (parent_order_no, sub_order_no, pay_time, product_name, spec, standard_name, category, map_locked,
-                           qty, unit_price, payable, freight, refund_amount, net_amount, order_status, talent_id, talent_name,
-                           after_sale_status, traffic_type, anchor_id, channel_code, shop_name, remark, create_by, is_active)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                           accrue_unit, accrue_basis, accrue_locked, qty, unit_price, payable, freight, refund_amount,
+                           net_amount, order_status, talent_id, talent_name, after_sale_status, traffic_type, anchor_id,
+                           channel_code, shop_name, remark, create_by, is_active)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                         """, text(row.parentOrderNo(), row.subOrderNo()), row.subOrderNo(), pay, product, spec,
-                        standardName, category, qty, price, payable, freight, net, trim(row.orderStatus(), 32),
-                        trim(row.talentId(), 32), trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64),
-                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80), remark, user());
+                        standardName, category, basis.unit(), basis.basis(), qty, price, payable, freight, net,
+                        trim(row.orderStatus(), 32), trim(row.talentId(), 32), trim(row.talentName(), 80),
+                        trim(row.afterSaleStatus(), 64), trim(row.trafficType(), 32), anchorId, row.channelCode(),
+                        trim(row.shopName(), 80), remark, user());
                 result.setInserted(result.getInserted() + 1);
             } else {
-                Integer locked = jdbc.queryForObject(
-                        "SELECT map_locked FROM anc_sale_line WHERE id = ?", Integer.class, id);
-                if (locked != null && locked == 1) {
-                    jdbc.update("""
-                            UPDATE anc_sale_line
-                            SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?, qty = ?, unit_price = ?,
-                                payable = ?, freight = ?, net_amount = ?, order_status = ?, talent_id = ?, talent_name = ?,
-                                after_sale_status = ?, traffic_type = ?, anchor_id = ?, channel_code = ?, shop_name = ?,
-                                remark = ?, update_by = ?
-                            WHERE id = ? AND is_active = 1
-                            """, text(row.parentOrderNo(), row.subOrderNo()), pay, product, spec, qty, price, payable, freight,
-                            net, trim(row.orderStatus(), 32), trim(row.talentId(), 32), trim(row.talentName(), 80),
-                            trim(row.afterSaleStatus(), 64), trim(row.trafficType(), 32), anchorId, row.channelCode(),
-                            trim(row.shopName(), 80), remark, user(), id);
-                } else {
-                    jdbc.update("""
-                            UPDATE anc_sale_line
-                            SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?, standard_name = ?, category = ?,
-                                qty = ?, unit_price = ?, payable = ?, freight = ?, net_amount = ?, order_status = ?,
-                                talent_id = ?, talent_name = ?, after_sale_status = ?, traffic_type = ?, anchor_id = ?,
-                                channel_code = ?, shop_name = ?, remark = ?, update_by = ?
-                            WHERE id = ? AND is_active = 1 AND map_locked = 0
-                            """, text(row.parentOrderNo(), row.subOrderNo()), pay, product, spec, standardName, category,
-                            qty, price, payable, freight, net, trim(row.orderStatus(), 32), trim(row.talentId(), 32),
-                            trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64), trim(row.trafficType(), 32),
-                            anchorId, row.channelCode(), trim(row.shopName(), 80), remark, user(), id);
-                }
+                jdbc.update("""
+                        UPDATE anc_sale_line
+                        SET parent_order_no = ?, pay_time = ?, product_name = ?, spec = ?,
+                            standard_name = CASE WHEN map_locked = 1 THEN standard_name ELSE ? END,
+                            category = CASE WHEN map_locked = 1 THEN category ELSE ? END,
+                            accrue_unit = CASE WHEN accrue_locked = 1 THEN accrue_unit ELSE ? END,
+                            accrue_basis = CASE WHEN accrue_locked = 1 THEN accrue_basis ELSE ? END,
+                            qty = ?, unit_price = ?, payable = ?, freight = ?, net_amount = ?, order_status = ?,
+                            talent_id = ?, talent_name = ?, after_sale_status = ?, traffic_type = ?, anchor_id = ?,
+                            channel_code = ?, shop_name = ?, remark = ?, update_by = ?
+                        WHERE id = ? AND is_active = 1
+                        """, text(row.parentOrderNo(), row.subOrderNo()), pay, product, spec, standardName, category,
+                        basis.unit(), basis.basis(), qty, price, payable, freight, net, trim(row.orderStatus(), 32),
+                        trim(row.talentId(), 32), trim(row.talentName(), 80), trim(row.afterSaleStatus(), 64),
+                        trim(row.trafficType(), 32), anchorId, row.channelCode(), trim(row.shopName(), 80), remark,
+                        user(), id);
                 result.setUpdated(result.getUpdated() + 1);
             }
         }

@@ -125,6 +125,7 @@ com\base\admin\service\AnchorWeekCalculator.class
 com\base\admin\controller\PayrollCalendarController.class
 com\base\admin\domain\dto\DingTalkAppDTO.class
 com\base\admin\service\PayrollBulletinSyncService$Category.class
+com\base\admin\service\AnchorCommissionCalculator$AccrueBasis.class
 com\base\admin\service\AnchorImportSupport$RefundRow.class
 com\base\admin\domain\vo\DingTalkAppVO.class
 com\base\admin\util\IpUtils.class
@@ -248,6 +249,7 @@ com\base\admin\domain\dto\ResetPwdDTO.class
 com\base\admin\domain\entity\SysRoleMenu.class
 com\base\admin\service\PayrollWageExportService$Att.class
 com\base\admin\service\AnchorPeriodLock$Stamp.class
+com\base\admin\service\AnchorRosterService$AccrueChoice.class
 com\base\admin\domain\dto\PayEmployeeFeeDTO.class
 com\base\admin\domain\vo\LoginVO$LoginVOBuilder.class
 com\base\admin\domain\dto\RoleMenuDTO.class

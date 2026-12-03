@@ -1,6 +1,7 @@
 package com.base.admin.config;
 
 import com.base.admin.service.AnchorCatalog;
+import com.base.admin.service.AnchorCommissionCalculator;
 import com.base.admin.service.AnchorLiveService;
 import com.base.admin.service.AnchorRosterService;
 import com.base.admin.service.AnchorProductMaps;
@@ -16,6 +17,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Slf4j
@@ -828,6 +830,9 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                   standard_name      VARCHAR(200)  NOT NULL DEFAULT ''     COMMENT '映射后的标准品名，核算以此为准',
                   category           VARCHAR(16)   NOT NULL DEFAULT ''     COMMENT '商品分类',
                   map_locked         TINYINT       NOT NULL DEFAULT 0      COMMENT '1人工改过标准品名或分类，导入不覆盖',
+                  accrue_unit        VARCHAR(8)    NOT NULL DEFAULT ''     COMMENT '核算维度 piece按件 kg按重量',
+                  accrue_basis       DECIMAL(14,6) NULL                    COMMENT '核算值，按件为件数，按重量为公斤',
+                  accrue_locked      TINYINT       NOT NULL DEFAULT 0      COMMENT '1人工改过核算维度或核算值，导入不覆盖',
                   qty                DECIMAL(12,2) NOT NULL DEFAULT 1      COMMENT '商品数量',
                   unit_price         DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '商品单价',
                   payable            DECIMAL(12,2) NOT NULL DEFAULT 0      COMMENT '订单应付金额',
@@ -1082,7 +1087,20 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 ALTER TABLE anc_sale_line
                 ADD COLUMN map_locked TINYINT NOT NULL DEFAULT 0 COMMENT '1人工改过标准品名或分类，导入不覆盖' AFTER category
                 """);
+        ensureColumn("anc_sale_line", "accrue_unit", """
+                ALTER TABLE anc_sale_line
+                ADD COLUMN accrue_unit VARCHAR(8) NOT NULL DEFAULT '' COMMENT '核算维度 piece按件 kg按重量' AFTER map_locked
+                """);
+        ensureColumn("anc_sale_line", "accrue_basis", """
+                ALTER TABLE anc_sale_line
+                ADD COLUMN accrue_basis DECIMAL(14,6) NULL COMMENT '核算值，按件为件数，按重量为公斤' AFTER accrue_unit
+                """);
+        ensureColumn("anc_sale_line", "accrue_locked", """
+                ALTER TABLE anc_sale_line
+                ADD COLUMN accrue_locked TINYINT NOT NULL DEFAULT 0 COMMENT '1人工改过核算维度或核算值，导入不覆盖' AFTER accrue_basis
+                """);
         fillSaleStandardNames();
+        fillSaleAccrue();
         ensureColumn("anc_fan", "fan_count", """
                 ALTER TABLE anc_fan
                 ADD COLUMN fan_count INT NOT NULL DEFAULT 1 COMMENT '新增人数。粉丝明细为 1，直播详情为当场新增粉丝' AFTER live_start
@@ -1450,6 +1468,42 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
         }
         if (filled > 0) {
             log.info("销售明细补上标准品名和分类 {} 行", filled);
+        }
+    }
+
+    /** 还没绑定核算维度的销售明细，按当前标准和规格补一次。已经人工改过的不覆盖。 */
+    private void fillSaleAccrue() {
+        List<ProductRule> rules = AnchorCatalog.rules(jdbc);
+        List<MapRule> maps = AnchorCatalog.maps(jdbc);
+        List<Object[]> rows = jdbc.query("""
+                SELECT id, product_name, spec, remark, standard_name, category, map_locked, qty
+                FROM anc_sale_line
+                WHERE is_active = 1 AND accrue_locked = 0 AND accrue_unit = ''
+                """, (rs, row) -> new Object[]{
+                rs.getLong("id"), rs.getString("product_name"), rs.getString("spec"), rs.getString("remark"),
+                rs.getString("standard_name"), rs.getString("category"), rs.getInt("map_locked"),
+                rs.getBigDecimal("qty")});
+        int filled = 0;
+        for (Object[] row : rows) {
+            String name = row[4] == null ? "" : (String) row[4];
+            String category = row[5] == null ? "" : (String) row[5];
+            boolean maintained = ((Number) row[6]).intValue() == 1 || !name.isBlank() || !category.isBlank();
+            Hit hit = maintained
+                    ? AnchorProductMaps.fromMaintained(name, category, (String) row[1], (String) row[2], rules)
+                    : AnchorProductMaps.resolve((String) row[1], (String) row[2], (String) row[3], maps, rules);
+            var basis = AnchorCommissionCalculator.accrueBasis(hit.rule(), hit.grams(), (BigDecimal) row[7]);
+            if (basis.unit().isEmpty()) {
+                continue;
+            }
+            jdbc.update("""
+                    UPDATE anc_sale_line
+                    SET accrue_unit = ?, accrue_basis = ?, update_by = 'system'
+                    WHERE id = ? AND accrue_locked = 0 AND accrue_unit = ''
+                    """, basis.unit(), basis.basis(), row[0]);
+            filled++;
+        }
+        if (filled > 0) {
+            log.info("销售明细补上核算维度 {} 行", filled);
         }
     }
 

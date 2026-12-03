@@ -741,6 +741,9 @@ export type AncSaleLine = {
   standardName?: string;
   category?: string;
   categoryLabel?: string;
+  accrueUnit?: string;
+  accrueUnitLabel?: string;
+  accrueBasis?: number | null;
   qty: number;
   unitPrice?: number;
   payable?: number;

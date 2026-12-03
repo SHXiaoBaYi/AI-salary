@@ -153,7 +153,7 @@ public class AnchorWeekService {
                     || StringUtils.hasText(sale.category);
             LineResult line = AnchorCommissionCalculator.calcLine(sale.productName, sale.spec, sale.qty,
                     sale.payable, sale.freight, refundAmount, agreed, sale.remark, rules, maps,
-                    maintained, sale.standardName, sale.category);
+                    maintained, sale.standardName, sale.category, sale.accrueUnit, sale.accrueBasis);
             MutableBill bill = bills.computeIfAbsent(attribution.anchorId(), id -> new MutableBill());
             bill.orders++;
             bill.product = bill.product.add(line.productCommission());
@@ -462,7 +462,8 @@ public class AnchorWeekService {
     private List<SaleRow> loadSales(LocalDateTime from, LocalDateTime to) {
         return jdbc.query("""
                 SELECT sub_order_no, pay_time, product_name, spec, standard_name, category, map_locked,
-                       qty, payable, freight, refund_amount, after_sale_status, talent_id, channel_code, remark
+                       accrue_unit, accrue_basis, qty, payable, freight, refund_amount, after_sale_status,
+                       talent_id, channel_code, remark
                 FROM anc_sale_line
                 WHERE is_active = 1 AND traffic_type = ? AND pay_time >= ? AND pay_time < ?
                 """, (rs, row) -> new SaleRow(
@@ -473,6 +474,8 @@ public class AnchorWeekService {
                 rs.getString("standard_name"),
                 rs.getString("category"),
                 rs.getInt("map_locked") == 1,
+                rs.getString("accrue_unit"),
+                rs.getBigDecimal("accrue_basis"),
                 rs.getBigDecimal("qty"),
                 rs.getBigDecimal("payable"),
                 rs.getBigDecimal("freight"),
@@ -718,9 +721,10 @@ public class AnchorWeekService {
     }
 
     private record SaleRow(String subOrderNo, LocalDateTime payTime, String productName, String spec,
-                           String standardName, String category, boolean mapLocked, BigDecimal qty,
-                           BigDecimal payable, BigDecimal freight, BigDecimal refundAmount, String afterSaleStatus,
-                           String talentId, String channelCode, String remark) {
+                           String standardName, String category, boolean mapLocked, String accrueUnit,
+                           BigDecimal accrueBasis, BigDecimal qty, BigDecimal payable, BigDecimal freight,
+                           BigDecimal refundAmount, String afterSaleStatus, String talentId, String channelCode,
+                           String remark) {
     }
 
     private static final class MutableBill {

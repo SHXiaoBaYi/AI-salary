@@ -50,9 +50,9 @@ public class AnchorRosterService {
             """;
     private static final String SALE_SELECT = """
             SELECT s.id, s.parent_order_no, s.sub_order_no, s.pay_time, s.product_name, s.spec,
-                   s.standard_name, s.category, s.qty, s.unit_price, s.payable, s.freight, s.refund_amount,
-                   s.net_amount, s.order_status, s.talent_id, s.talent_name, s.after_sale_status, s.traffic_type,
-                   s.anchor_id, a.anchor_name, s.channel_code, s.shop_name, s.remark
+                   s.standard_name, s.category, s.accrue_unit, s.accrue_basis, s.qty, s.unit_price, s.payable,
+                   s.freight, s.refund_amount, s.net_amount, s.order_status, s.talent_id, s.talent_name,
+                   s.after_sale_status, s.traffic_type, s.anchor_id, a.anchor_name, s.channel_code, s.shop_name, s.remark
             """;
 
     private final JdbcTemplate jdbc;
@@ -176,7 +176,7 @@ public class AnchorRosterService {
                 (rs, row) -> mapSale(rs), filter.args.toArray());
         String[] headers = {
                 "子订单编号", "主订单编号", "支付时间", "选购商品", "标准品名", "商品分类", "规格",
-                "数量", "应付", "运费", "退款", "净销售额", "达人ID", "达人昵称", "归属主播",
+                "数量", "核算维度", "核算值", "应付", "运费", "退款", "净销售额", "达人ID", "达人昵称", "归属主播",
                 "流量体裁", "售后状态", "订单状态", "渠道", "店铺"
         };
         try (SXSSFWorkbook wb = new SXSSFWorkbook(200); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -198,6 +198,8 @@ public class AnchorRosterService {
                 line.createCell(col++).setCellValue(text(row.getCategoryLabel()));
                 line.createCell(col++).setCellValue(text(row.getSpec()));
                 moneyCell(line, col++, row.getQty());
+                line.createCell(col++).setCellValue(text(row.getAccrueUnitLabel()));
+                moneyCell(line, col++, row.getAccrueBasis());
                 moneyCell(line, col++, row.getPayable());
                 moneyCell(line, col++, row.getFreight());
                 moneyCell(line, col++, row.getRefundAmount());
@@ -278,6 +280,9 @@ public class AnchorRosterService {
         vo.setStandardName(rs.getString("standard_name"));
         vo.setCategory(rs.getString("category"));
         vo.setCategoryLabel(AnchorCommissionCalculator.categoryLabel(vo.getCategory()));
+        vo.setAccrueUnit(rs.getString("accrue_unit"));
+        vo.setAccrueUnitLabel(AnchorCommissionCalculator.accrueUnitLabel(vo.getAccrueUnit()));
+        vo.setAccrueBasis(rs.getBigDecimal("accrue_basis"));
         vo.setQty(rs.getBigDecimal("qty"));
         vo.setUnitPrice(rs.getBigDecimal("unit_price"));
         vo.setPayable(rs.getBigDecimal("payable"));
@@ -320,6 +325,7 @@ public class AnchorRosterService {
         String spec = text(dto.getSpec());
         String remark = text(dto.getRemark());
         MappedProduct mapped = mappedProduct(dto, product, spec, remark);
+        AccrueChoice accrue = accrueChoice(dto, mapped, product, spec, remark, qty);
         ResolvedAnchor resolved = resolveAnchor(dto.getAnchorId(), text(dto.getTalentId()), text(dto.getTalentName()),
                 text(dto.getChannelCode()), text(dto.getShopName()));
         String traffic = StringUtils.hasText(dto.getTrafficType()) ? dto.getTrafficType().trim() : "直播";
@@ -331,28 +337,30 @@ public class AnchorRosterService {
             jdbc.update("""
                     INSERT INTO anc_sale_line
                       (parent_order_no, sub_order_no, pay_time, product_name, spec, standard_name, category, map_locked,
-                       qty, unit_price, payable, freight, refund_amount, net_amount, order_status, talent_id, talent_name,
-                       after_sale_status, traffic_type, anchor_id, channel_code, shop_name, remark, create_by, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                       accrue_unit, accrue_basis, accrue_locked, qty, unit_price, payable, freight, refund_amount,
+                       net_amount, order_status, talent_id, talent_name, after_sale_status, traffic_type, anchor_id,
+                       channel_code, shop_name, remark, create_by, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                     """, parentNo, subNo, payTime, product, spec, mapped.name(), mapped.category(), mapped.locked(),
-                    qty, unitPrice, payable, freight, refund, net, text(dto.getOrderStatus()), resolved.talentId(),
-                    resolved.talentName(), text(dto.getAfterSaleStatus()), traffic, resolved.anchorId(),
-                    resolved.channelCode(), resolved.shopName(), remark, user);
+                    accrue.unit(), accrue.basis(), accrue.locked(), qty, unitPrice, payable, freight, refund, net,
+                    text(dto.getOrderStatus()), resolved.talentId(), resolved.talentName(), text(dto.getAfterSaleStatus()),
+                    traffic, resolved.anchorId(), resolved.channelCode(), resolved.shopName(), remark, user);
+            syncSaleAnchors();
             return;
         }
         assertSubOrderFree(subNo, dto.getId());
         int rows = jdbc.update("""
                 UPDATE anc_sale_line
                 SET parent_order_no = ?, sub_order_no = ?, pay_time = ?, product_name = ?, spec = ?,
-                    standard_name = ?, category = ?, map_locked = 1, qty = ?, unit_price = ?, payable = ?, freight = ?,
-                    refund_amount = ?, net_amount = ?, order_status = ?, talent_id = ?, talent_name = ?,
-                    after_sale_status = ?, traffic_type = ?, anchor_id = ?, channel_code = ?, shop_name = ?,
-                    remark = ?, update_by = ?
+                    standard_name = ?, category = ?, map_locked = 1, accrue_unit = ?, accrue_basis = ?, accrue_locked = 1,
+                    qty = ?, unit_price = ?, payable = ?, freight = ?, refund_amount = ?, net_amount = ?, order_status = ?,
+                    talent_id = ?, talent_name = ?, after_sale_status = ?, traffic_type = ?, anchor_id = ?,
+                    channel_code = ?, shop_name = ?, remark = ?, update_by = ?
                 WHERE id = ? AND is_active = 1
-                """, parentNo, subNo, payTime, product, spec, mapped.name(), mapped.category(), qty, unitPrice, payable,
-                freight, refund, net, text(dto.getOrderStatus()), resolved.talentId(), resolved.talentName(),
-                text(dto.getAfterSaleStatus()), traffic, resolved.anchorId(), resolved.channelCode(),
-                resolved.shopName(), remark, user, dto.getId());
+                """, parentNo, subNo, payTime, product, spec, mapped.name(), mapped.category(), accrue.unit(),
+                accrue.basis(), qty, unitPrice, payable, freight, refund, net, text(dto.getOrderStatus()),
+                resolved.talentId(), resolved.talentName(), text(dto.getAfterSaleStatus()), traffic, resolved.anchorId(),
+                resolved.channelCode(), resolved.shopName(), remark, user, dto.getId());
         if (rows == 0) {
             throw new BusinessException("销售明细不存在");
         }
@@ -535,6 +543,48 @@ public class AnchorRosterService {
         return (value == null ? BigDecimal.ZERO : value).setScale(scale, RoundingMode.HALF_UP);
     }
 
+    private AccrueChoice accrueChoice(AncSaleLineDTO dto, MappedProduct mapped, String product, String spec,
+                                      String remark, BigDecimal qty) {
+        String unit = text(dto.getAccrueUnit());
+        if (!unit.isEmpty() && !"piece".equals(unit) && !"kg".equals(unit)) {
+            throw new BusinessException("核算维度只能是按件或按重量");
+        }
+        BigDecimal basis = dto.getAccrueBasis();
+        if (basis != null && basis.signum() < 0) {
+            throw new BusinessException("核算值不能为负");
+        }
+        boolean typed = StringUtils.hasText(dto.getAccrueUnit()) || dto.getAccrueBasis() != null;
+        if (unit.isEmpty() || basis == null) {
+            AnchorCommissionCalculator.AccrueBasis derived = deriveAccrue(mapped, product, spec, remark, qty);
+            if (unit.isEmpty()) {
+                unit = derived.unit();
+            }
+            if (basis == null && unit.equals(derived.unit())) {
+                basis = derived.basis();
+            }
+        }
+        if ("piece".equals(unit) && basis != null) {
+            basis = basis.setScale(2, RoundingMode.HALF_UP);
+        }
+        if ("kg".equals(unit) && basis != null) {
+            basis = basis.setScale(6, RoundingMode.HALF_UP);
+        }
+        int locked = dto.getId() != null || typed ? 1 : 0;
+        return new AccrueChoice(unit, basis, locked);
+    }
+
+    private AnchorCommissionCalculator.AccrueBasis deriveAccrue(MappedProduct mapped, String product, String spec,
+                                                                String remark, BigDecimal qty) {
+        List<AnchorCommissionCalculator.ProductRule> rules = AnchorCatalog.rules(jdbc);
+        AnchorProductMaps.Hit hit;
+        if (StringUtils.hasText(mapped.name()) || StringUtils.hasText(mapped.category())) {
+            hit = AnchorProductMaps.fromMaintained(mapped.name(), mapped.category(), product, spec, rules);
+        } else {
+            hit = AnchorProductMaps.resolve(product, spec, remark, AnchorCatalog.maps(jdbc), rules);
+        }
+        return AnchorCommissionCalculator.accrueBasis(hit.rule(), hit.grams(), qty);
+    }
+
     private MappedProduct mappedProduct(AncSaleLineDTO dto, String product, String spec, String remark) {
         String name = clip(text(dto.getStandardName()), 200);
         String category = text(dto.getCategory());
@@ -558,6 +608,9 @@ public class AnchorRosterService {
     }
 
     private record MappedProduct(String name, String category, int locked) {
+    }
+
+    private record AccrueChoice(String unit, BigDecimal basis, int locked) {
     }
 
     private static LocalDateTime time(Timestamp value) {

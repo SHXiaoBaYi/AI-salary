@@ -30,6 +30,11 @@ const TRAFFIC = [
   { label: '商品卡', value: '商品卡' },
 ];
 
+const ACCRUE_UNITS = [
+  { label: '按件', value: 'piece' },
+  { label: '按重量', value: 'kg' },
+];
+
 const CATEGORIES = [
   { label: '精品系列', value: 'premium' },
   { label: '冷鲜系列', value: 'cold' },
@@ -45,6 +50,25 @@ function money(value?: number | null) {
   return Number(value).toFixed(2);
 }
 
+function basisText(unit?: string, basis?: number | null) {
+  if (basis == null || unit == null || unit === '') return '';
+  const text = Number(basis).toString();
+  if (unit === 'piece') return `${text} 件`;
+  if (unit === 'kg') return `${text} 公斤`;
+  return text;
+}
+
+function measureFromRate(rate: AncProductRate | undefined, qty: number) {
+  const unit = rate?.unit === 'kg' ? 'kg' : 'piece';
+  if (unit === 'kg' && rate?.gramWeight != null) {
+    return { accrueUnit: unit, accrueBasis: Number(((Number(rate.gramWeight) * qty) / 1000).toFixed(6)) };
+  }
+  if (unit === 'piece') {
+    return { accrueUnit: 'piece', accrueBasis: qty };
+  }
+  return { accrueUnit: unit, accrueBasis: undefined };
+}
+
 const AnchorSalePage = memo(function AnchorSalePage() {
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
@@ -56,6 +80,7 @@ const AnchorSalePage = memo(function AnchorSalePage() {
   const [editing, setEditing] = useState<AncSaleLine | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const accrueUnit = Form.useWatch('accrueUnit', form);
 
   const loadAnchors = async () => {
     const rows = await getAncAnchorOptionsApi();
@@ -79,6 +104,8 @@ const AnchorSalePage = memo(function AnchorSalePage() {
       spec: row?.spec || '',
       standardName: row?.standardName || undefined,
       category: row?.category || undefined,
+      accrueUnit: row?.accrueUnit || undefined,
+      accrueBasis: row?.accrueBasis ?? undefined,
       qty: row?.qty ?? 1,
       unitPrice: row?.unitPrice ?? 0,
       payable: row?.payable ?? 0,
@@ -110,6 +137,8 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         spec: values.spec,
         standardName: values.standardName || '',
         category: values.category || '',
+        accrueUnit: values.accrueUnit || '',
+        accrueBasis: values.accrueBasis ?? null,
         qty: values.qty,
         unitPrice: values.unitPrice,
         payable: values.payable,
@@ -188,6 +217,20 @@ const AnchorSalePage = memo(function AnchorSalePage() {
     { title: '规格', dataIndex: 'spec', width: 120, search: false, ellipsis: true },
     { title: '数量', dataIndex: 'qty', width: 80, search: false },
     {
+      title: '核算维度',
+      dataIndex: 'accrueUnit',
+      width: 100,
+      search: false,
+      render: (_, row) => row.accrueUnitLabel || '',
+    },
+    {
+      title: '核算值',
+      dataIndex: 'accrueBasis',
+      width: 120,
+      search: false,
+      render: (_, row) => basisText(row.accrueUnit, row.accrueBasis),
+    },
+    {
       title: '应付',
       dataIndex: 'payable',
       width: 90,
@@ -256,13 +299,13 @@ const AnchorSalePage = memo(function AnchorSalePage() {
   return (
     <>
       <p className='mb-3 text-sm text-neutral-500'>
-        归属主播按支付时间对排班填写，和周核算是同一个人。实际下播晚于排班时，按直播详情的下播时间。达人ID是店铺号，不拿来认人。对不上排班的仍是未归属。
+        归属主播按支付时间对排班填写，和周核算是同一个人。实际下播晚于排班时，按直播详情的下播时间。达人ID是店铺号，不拿来认人。对不上排班的仍是未归属。核算维度和核算值写在这一行上，按件是件数，按重量是公斤，周核算用这个数乘单品标准。
       </p>
       <BaseProTable<AncSaleLine>
         rowKey='id'
         actionRef={actionRef}
         columns={columns}
-        scroll={{ x: 1960 }}
+        scroll={{ x: 2180 }}
         headerTitle='销售明细'
         toolBarRender={() => [
           <PermissionButton
@@ -298,21 +341,21 @@ const AnchorSalePage = memo(function AnchorSalePage() {
       <Modal
         title={editing ? '编辑销售明细' : '新增销售明细'}
         open={open}
-        width={760}
+        width={1200}
         confirmLoading={saving}
         onOk={() => void save()}
         onCancel={() => setOpen(false)}
         destroyOnHidden
       >
         <p className='mb-3 text-sm text-neutral-500'>
-          按抖店商品维度一行一个子订单。标准品名和商品分类按映射带出，改过以后周核算以这里保存的值为准，不再按选购商品重算。归属主播按支付时间对排班自动填写。净销售额
+          按抖店商品维度一行一个子订单。标准品名、商品分类、核算维度和核算值改过以后，周核算以这里保存的值为准。按件填件数，按重量填公斤。归属主播按支付时间对排班自动填写。净销售额
           = 应付 − 运费 − 退商品金额。
         </p>
         <Form
           form={form}
           layout='vertical'
         >
-          <div className='grid grid-cols-2 gap-x-3'>
+          <div className='grid grid-cols-4 gap-x-3'>
             <Form.Item
               name='parentOrderNo'
               label='主订单编号'
@@ -366,9 +409,12 @@ const AnchorSalePage = memo(function AnchorSalePage() {
                 ]}
                 onChange={(value) => {
                   const rate = rates.find((item) => item.productName === value);
-                  if (rate) {
-                    form.setFieldValue('category', rate.category);
-                  }
+                  if (!rate) return;
+                  form.setFieldValue('category', rate.category);
+                  const qty = Number(form.getFieldValue('qty') ?? 1);
+                  const measure = measureFromRate(rate, qty);
+                  form.setFieldValue('accrueUnit', measure.accrueUnit);
+                  form.setFieldValue('accrueBasis', measure.accrueBasis);
                 }}
               />
             </Form.Item>
@@ -398,6 +444,37 @@ const AnchorSalePage = memo(function AnchorSalePage() {
               <InputNumber
                 min={0}
                 className='w-full'
+              />
+            </Form.Item>
+            <Form.Item
+              name='accrueUnit'
+              label='核算维度'
+            >
+              <Select
+                allowClear
+                options={ACCRUE_UNITS}
+                onChange={(unit) => {
+                  const qty = Number(form.getFieldValue('qty') ?? 1);
+                  if (unit === 'piece') {
+                    form.setFieldValue('accrueBasis', qty);
+                    return;
+                  }
+                  const rate = rates.find((item) => item.productName === form.getFieldValue('standardName'));
+                  if (unit === 'kg' && rate?.gramWeight != null) {
+                    form.setFieldValue('accrueBasis', Number(((Number(rate.gramWeight) * qty) / 1000).toFixed(6)));
+                  }
+                }}
+              />
+            </Form.Item>
+            <Form.Item
+              name='accrueBasis'
+              label={accrueUnit === 'kg' ? '核算重量（公斤）' : '核算件数'}
+              extra={accrueUnit === 'kg' ? '周核算用这个公斤数乘单品标准' : '周核算用这个件数乘单品标准'}
+            >
+              <InputNumber
+                min={0}
+                className='w-full'
+                precision={accrueUnit === 'kg' ? 4 : 2}
               />
             </Form.Item>
             <Form.Item
@@ -454,7 +531,6 @@ const AnchorSalePage = memo(function AnchorSalePage() {
             <Form.Item
               name='anchorId'
               label='归属主播'
-              className='col-span-2'
             >
               <Select
                 allowClear
@@ -481,7 +557,7 @@ const AnchorSalePage = memo(function AnchorSalePage() {
             <Form.Item
               name='channelCode'
               label='渠道'
-              extra='这张订单属于哪个店铺。主播按排班认，不从这里的主播带出渠道。'
+              extra='订单所属店铺。主播按排班认。'
             >
               <Select
                 allowClear

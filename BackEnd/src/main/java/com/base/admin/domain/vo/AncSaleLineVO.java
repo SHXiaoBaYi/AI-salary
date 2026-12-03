@@ -39,6 +39,15 @@ public class AncSaleLineVO {
     @Schema(description = "商品分类")
     private String categoryLabel;
 
+    @Schema(description = "核算维度 piece按件 kg按重量")
+    private String accrueUnit;
+
+    @Schema(description = "核算维度")
+    private String accrueUnitLabel;
+
+    @Schema(description = "核算值。按件为件数，按重量为公斤")
+    private BigDecimal accrueBasis;
+
     @Schema(description = "数量")
     private BigDecimal qty;
 

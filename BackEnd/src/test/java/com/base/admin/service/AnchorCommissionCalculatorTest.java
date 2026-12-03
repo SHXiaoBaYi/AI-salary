@@ -194,6 +194,26 @@ class AnchorCommissionCalculatorTest {
     }
 
     @Test
+    void boundSaleBasisOverridesRateUnit() {
+        var rule = new ProductRule("冷鲜羊肉", "cold", new BigDecimal("0.30"), "kg", true, new BigDecimal("500"));
+        var pieces = AnchorCommissionCalculator.calcLine("冷鲜羊肉", "500g", new BigDecimal("4"),
+                null, null, null, false, "", List.of(rule), List.of(),
+                true, "冷鲜羊肉", "cold", "piece", new BigDecimal("2"));
+        assertEquals(new BigDecimal("0.60"), pieces.productCommission());
+        assertEquals("piece", pieces.unit());
+
+        var weight = AnchorCommissionCalculator.calcLine("冷鲜羊肉", "500g", new BigDecimal("4"),
+                null, null, null, false, "", List.of(rule), List.of(),
+                true, "冷鲜羊肉", "cold", "kg", new BigDecimal("1.5"));
+        assertEquals(new BigDecimal("0.45"), weight.productCommission());
+        assertEquals("kg", weight.unit());
+
+        var derived = AnchorCommissionCalculator.accrueBasis(rule, new BigDecimal("500"), new BigDecimal("4"));
+        assertEquals("kg", derived.unit());
+        assertEquals(0, new BigDecimal("2.000000").compareTo(derived.basis()));
+    }
+
+    @Test
     void weekRunsSaturdayToFriday() {
         assertEquals(LocalDate.of(2026, 10, 31),
                 AnchorCommissionCalculator.periodStart(LocalDate.of(2026, 10, 31), 6));

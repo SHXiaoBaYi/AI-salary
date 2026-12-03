@@ -54,6 +54,10 @@ public final class AnchorCommissionCalculator {
             List<String> notes) {
     }
 
+    /** 销售明细上的核算值。按件是件数，按重量是公斤。 */
+    public record AccrueBasis(String unit, BigDecimal basis) {
+    }
+
     public static BigDecimal marginal(BigDecimal amount, List<Tier> tiers) {
         if (amount == null || amount.signum() <= 0 || tiers == null || tiers.isEmpty()) {
             return ZERO;
@@ -312,6 +316,18 @@ public final class AnchorCommissionCalculator {
                                        BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
                                        List<ProductRule> rules, List<AnchorProductMaps.MapRule> maps,
                                        boolean maintained, String standardName, String category) {
+        return calcLine(productName, spec, qty, payable, freight, refund, refundAgreed, remark, rules, maps,
+                maintained, standardName, category, "", null);
+    }
+
+    /**
+     * 销售明细已经绑定核算维度时，按件用绑定的件数，按重量用绑定的公斤，不再改用单品标准上的单位或规格克重。
+     */
+    public static LineResult calcLine(String productName, String spec, BigDecimal qty, BigDecimal payable,
+                                       BigDecimal freight, BigDecimal refund, boolean refundAgreed, String remark,
+                                       List<ProductRule> rules, List<AnchorProductMaps.MapRule> maps,
+                                       boolean maintained, String standardName, String category,
+                                       String boundUnit, BigDecimal boundBasis) {
         List<String> notes = new ArrayList<>();
         BigDecimal quantity = qty == null ? BigDecimal.ONE : qty;
         ProductRule rule;
@@ -331,6 +347,10 @@ public final class AnchorCommissionCalculator {
         if (rule != null && rule.gramWeight() != null && rule.gramWeight().signum() > 0) {
             grams = rule.gramWeight();
         }
+        boolean boundPiece = "piece".equals(boundUnit);
+        boolean boundKg = "kg".equals(boundUnit);
+        String unit = boundPiece || boundKg ? boundUnit : (rule == null ? "" : rule.unit);
+        BigDecimal pieces = boundPiece && boundBasis != null ? boundBasis : quantity;
         boolean moneyGiven = payable != null || freight != null || refund != null;
         BigDecimal net = moneyGiven ? netGmv(payable, freight, refund) : null;
         boolean fullRefund = moneyGiven && refundAgreed && fullyRefunded(payable, freight, refund);
@@ -341,13 +361,18 @@ public final class AnchorCommissionCalculator {
             notes.add(categoryLabel(rule.category) + "不核算提成");
         } else if (fullRefund) {
             notes.add("售后已同意退款，且退商品金额覆盖应付金额减运费，该子订单单品提成记 0");
-        } else if (quantity.signum() <= 0) {
+        } else if (boundKg && (boundBasis == null || boundBasis.signum() <= 0)) {
+            notes.add("按重量核算，销售明细没有核算重量，单品提成记 0");
+        } else if (!boundKg && pieces.signum() <= 0) {
             notes.add("商品数量小于等于 0，单品提成记 0");
-        } else if ("piece".equals(rule.unit)) {
-            product = rule.amount.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
-            notes.add("按件：标准 × 数量。精品不再另计冷鲜提成");
-        } else if ("kg".equals(rule.unit)) {
-            if (grams == null) {
+        } else if ("piece".equals(unit)) {
+            product = rule.amount.multiply(pieces).setScale(2, RoundingMode.HALF_UP);
+            notes.add(boundPiece ? "按销售明细的核算件数：标准 × 核算值" : "按件：标准 × 数量。精品不再另计冷鲜提成");
+        } else if ("kg".equals(unit)) {
+            if (boundKg) {
+                product = rule.amount.multiply(boundBasis).setScale(2, RoundingMode.HALF_UP);
+                notes.add("按销售明细的核算重量：标准 × 公斤");
+            } else if (grams == null) {
                 notes.add("冷鲜或组合按公斤计提，规格中没有克重，单品提成记 0");
             } else {
                 BigDecimal totalGrams = grams.multiply(quantity);
@@ -363,19 +388,48 @@ public final class AnchorCommissionCalculator {
         if (moneyGiven && refundAgreed && !fullRefund && nz(refund).signum() > 0) {
             notes.add("部分退款不改按件或按公斤的单品提成，退款只从周净销售额里扣除");
         }
+        BigDecimal shownGrams = grams;
         BigDecimal totalGrams = grams == null ? null : grams.multiply(quantity.signum() > 0 ? quantity : BigDecimal.ZERO);
+        if (boundKg && boundBasis != null) {
+            totalGrams = boundBasis.multiply(THOUSAND);
+            shownGrams = quantity.signum() > 0
+                    ? totalGrams.divide(quantity, 2, RoundingMode.HALF_UP)
+                    : totalGrams;
+        }
         return new LineResult(
                 rule == null ? "" : rule.keyword,
                 rule == null ? "" : rule.category,
                 rule == null ? "" : categoryLabel(rule.category),
-                rule == null ? "" : rule.unit,
-                rule == null ? "" : unitLabel(rule.unit),
-                grams,
+                unit == null ? "" : unit,
+                unitLabel(unit),
+                shownGrams,
                 totalGrams,
                 product,
                 net,
                 fullRefund,
                 List.copyOf(notes));
+    }
+
+    /** 从命中的标准抽出核算维度。按件取件数，按重量把单件克重乘数量换成公斤。 */
+    public static AccrueBasis accrueBasis(ProductRule rule, BigDecimal parsedGrams, BigDecimal qty) {
+        if (rule == null || rule.unit == null) {
+            return new AccrueBasis("", null);
+        }
+        BigDecimal grams = parsedGrams;
+        if (rule.gramWeight() != null && rule.gramWeight().signum() > 0) {
+            grams = rule.gramWeight();
+        }
+        BigDecimal quantity = qty == null ? BigDecimal.ONE : qty;
+        if ("piece".equals(rule.unit)) {
+            return new AccrueBasis("piece", quantity.setScale(2, RoundingMode.HALF_UP));
+        }
+        if ("kg".equals(rule.unit)) {
+            if (grams == null || quantity.signum() <= 0) {
+                return new AccrueBasis("kg", null);
+            }
+            return new AccrueBasis("kg", grams.multiply(quantity).divide(THOUSAND, 6, RoundingMode.HALF_UP));
+        }
+        return new AccrueBasis("", null);
     }
 
     public static boolean fullyRefunded(BigDecimal payable, BigDecimal freight, BigDecimal refund) {
@@ -420,6 +474,16 @@ public final class AnchorCommissionCalculator {
             return "每件";
         }
         return unit == null ? "" : unit;
+    }
+
+    public static String accrueUnitLabel(String unit) {
+        if ("kg".equals(unit)) {
+            return "按重量";
+        }
+        if ("piece".equals(unit)) {
+            return "按件";
+        }
+        return "";
     }
 
     public static String weekLabel(int weekStart) {

@@ -49,6 +49,14 @@ public class AncSaleLineDTO {
     @Schema(description = "商品分类 premium/cold/combo/cooked/produce/other/trial。核算以这里保存的分类为准")
     private String category;
 
+    @Size(max = 8, message = "核算维度过长")
+    @Schema(description = "核算维度 piece按件 kg按重量。周核算按这里乘提成标准，不再改用单品标准上的单位", example = "piece")
+    private String accrueUnit;
+
+    @DecimalMin(value = "0", message = "核算值不能为负")
+    @Schema(description = "核算值。按件为件数，按重量为公斤。周核算用这个数乘单品标准")
+    private BigDecimal accrueBasis;
+
     @NotNull(message = "请填写数量")
     @DecimalMin(value = "0", message = "数量不能为负")
     @Schema(description = "商品数量", example = "1")
