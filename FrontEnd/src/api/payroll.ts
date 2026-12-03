@@ -784,6 +784,31 @@ export function deleteAncAnchorApi(id: number) {
   return request.delete(`/payroll/anchor/hosts/${id}`);
 }
 
+export async function exportAncSalesApi(params: Record<string, unknown>) {
+  const token = getToken();
+  const res = await fetch(withBase('/api/payroll/anchor/sales/export'), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(params ?? {}),
+  });
+  if (!res.ok) {
+    throw new Error('导出失败');
+  }
+  const blob = await res.blob();
+  const objectUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.style.display = 'none';
+  a.href = objectUrl;
+  a.download = '销售明细.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(objectUrl);
+}
+
 export function pageAncSalesApi(params: {
   subOrderNo?: string;
   productName?: string;
@@ -900,6 +925,8 @@ export type AncFan = {
   douyinNo: string;
   nickname?: string;
   liveStart: string;
+  fanCount?: number;
+  fromLive?: boolean;
   excluded?: boolean;
   remark?: string;
   commissionLocked?: boolean;

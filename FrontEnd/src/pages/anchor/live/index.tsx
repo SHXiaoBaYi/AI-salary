@@ -28,7 +28,7 @@ const AnchorLivePage = memo(function AnchorLivePage() {
                 key: 'delete',
                 label: '删除',
                 perm: 'payroll:anchor:edit',
-                confirmTitle: '删除这场直播详情？排班上的新增粉丝会重算。',
+                confirmTitle: '删除这场直播详情？排班和新增粉丝里的这场人数会一起去掉。',
                 onClick: async () => {
                   await deleteAncLiveApi(row.id);
                   message.success('已删除');

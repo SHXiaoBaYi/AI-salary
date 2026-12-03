@@ -8,6 +8,7 @@ import PermissionButton from '@/components/Buttons/PermissionButton';
 import tools from '@/utils/tools';
 import {
   deleteAncSaleApi,
+  exportAncSalesApi,
   getAncAnchorOptionsApi,
   pageAncProductsApi,
   pageAncSalesApi,
@@ -47,6 +48,8 @@ function money(value?: number | null) {
 const AnchorSalePage = memo(function AnchorSalePage() {
   const { message } = App.useApp();
   const actionRef = useRef<ActionType>(null);
+  const queryRef = useRef<Record<string, unknown>>({});
+  const [exporting, setExporting] = useState(false);
   const [anchors, setAnchors] = useState<AncAnchor[]>([]);
   const [rates, setRates] = useState<AncProductRate[]>([]);
   const [open, setOpen] = useState(false);
@@ -236,8 +239,25 @@ const AnchorSalePage = memo(function AnchorSalePage() {
     { title: '订单状态', dataIndex: 'orderStatus', width: 100, search: false },
   ];
 
+  const exportRows = async () => {
+    setExporting(true);
+    try {
+      const filters = { ...queryRef.current };
+      delete filters.pageNum;
+      delete filters.pageSize;
+      await exportAncSalesApi(filters);
+    } catch {
+      message.error('导出失败');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <>
+      <p className='mb-3 text-sm text-neutral-500'>
+        归属主播按支付时间对排班填写，和周核算是同一个人。实际下播晚于排班时，按直播详情的下播时间。达人ID是店铺号，不拿来认人。对不上排班的仍是未归属。
+      </p>
       <BaseProTable<AncSaleLine>
         rowKey='id'
         actionRef={actionRef}
@@ -245,6 +265,14 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         scroll={{ x: 1960 }}
         headerTitle='销售明细'
         toolBarRender={() => [
+          <PermissionButton
+            key='export'
+            perm='payroll:anchor:list'
+            loading={exporting}
+            onClick={() => void exportRows()}
+          >
+            导出
+          </PermissionButton>,
           <AnchorExcelButton
             key='import'
             kind='sale'
@@ -261,7 +289,9 @@ const AnchorSalePage = memo(function AnchorSalePage() {
           </PermissionButton>,
         ]}
         request={async (params) => {
-          const res = await pageAncSalesApi(tools.handleSearchParams(params));
+          const query = tools.handleSearchParams(params);
+          queryRef.current = query;
+          const res = await pageAncSalesApi(query);
           return { data: res?.rows ?? [], total: res?.total ?? 0, success: true };
         }}
       />
@@ -275,7 +305,7 @@ const AnchorSalePage = memo(function AnchorSalePage() {
         destroyOnHidden
       >
         <p className='mb-3 text-sm text-neutral-500'>
-          按抖店商品维度一行一个子订单。标准品名和商品分类按映射带出，改过以后周核算以这里保存的值为准，不再按选购商品重算。净销售额
+          按抖店商品维度一行一个子订单。标准品名和商品分类按映射带出，改过以后周核算以这里保存的值为准，不再按选购商品重算。归属主播按支付时间对排班自动填写。净销售额
           = 应付 − 运费 − 退商品金额。
         </p>
         <Form

@@ -1,6 +1,8 @@
 package com.base.admin.config;
 
 import com.base.admin.service.AnchorCatalog;
+import com.base.admin.service.AnchorLiveService;
+import com.base.admin.service.AnchorRosterService;
 import com.base.admin.service.AnchorProductMaps;
 import com.base.admin.service.AnchorCommissionCalculator.ProductRule;
 import com.base.admin.service.AnchorProductMaps.Hit;
@@ -23,6 +25,8 @@ import java.util.List;
 public class PayrollSchemaMigrator implements ApplicationRunner {
 
     private final JdbcTemplate jdbc;
+    private final AnchorLiveService anchorLiveService;
+    private final AnchorRosterService anchorRosterService;
 
     @Override
     public void run(ApplicationArguments args) {
@@ -936,17 +940,20 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 """);
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS anc_fan (
-                  id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-                  douyin_no    VARCHAR(40)  NOT NULL                COMMENT '粉丝抖音号',
-                  nickname     VARCHAR(80)  NOT NULL DEFAULT ''     COMMENT '粉丝昵称',
-                  live_start   DATETIME     NOT NULL                COMMENT '直播开始时间',
-                  remark       VARCHAR(500) NOT NULL DEFAULT ''     COMMENT '备注',
-                  create_by    VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
-                  create_time  DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-                  update_by    VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
-                  update_time  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-                  is_active    TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+                  id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+                  douyin_no        VARCHAR(40)  NOT NULL                COMMENT '粉丝抖音号；来自直播详情时为主播抖音号',
+                  nickname         VARCHAR(80)  NOT NULL DEFAULT ''     COMMENT '粉丝昵称；来自直播详情时为直播账号',
+                  live_start       DATETIME     NOT NULL                COMMENT '直播开始时间',
+                  fan_count        INT          NOT NULL DEFAULT 1      COMMENT '新增人数。粉丝明细为 1，直播详情为当场新增粉丝',
+                  live_session_id  BIGINT       NULL                    COMMENT '来源直播详情，空表示手工或粉丝明细',
+                  remark           VARCHAR(500) NOT NULL DEFAULT ''     COMMENT '备注',
+                  create_by        VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
+                  create_time      DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                  update_by        VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
+                  update_time      DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                  is_active        TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
                   PRIMARY KEY (id),
+                  UNIQUE KEY uk_anc_fan_live_session (live_session_id),
                   KEY idx_anc_fan_live (live_start)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播新增粉丝'
                 """);
@@ -1076,6 +1083,19 @@ public class PayrollSchemaMigrator implements ApplicationRunner {
                 ADD COLUMN map_locked TINYINT NOT NULL DEFAULT 0 COMMENT '1人工改过标准品名或分类，导入不覆盖' AFTER category
                 """);
         fillSaleStandardNames();
+        ensureColumn("anc_fan", "fan_count", """
+                ALTER TABLE anc_fan
+                ADD COLUMN fan_count INT NOT NULL DEFAULT 1 COMMENT '新增人数。粉丝明细为 1，直播详情为当场新增粉丝' AFTER live_start
+                """);
+        ensureColumn("anc_fan", "live_session_id", """
+                ALTER TABLE anc_fan
+                ADD COLUMN live_session_id BIGINT NULL COMMENT '来源直播详情，空表示手工或粉丝明细' AFTER fan_count
+                """);
+        ensureIndex("anc_fan", "uk_anc_fan_live_session", """
+                ALTER TABLE anc_fan ADD UNIQUE KEY uk_anc_fan_live_session (live_session_id)
+                """);
+        anchorLiveService.syncLiveFans();
+        anchorRosterService.syncSaleAnchors();
         seedAnchorChannel("hour", "抖音小时达", 6, "2026-04-11",
                 "原表标题为 2026.4.11-2026.5.15。后续周核算仍沿用，截止日留空。周界按周六至周五补齐。",
                 1,

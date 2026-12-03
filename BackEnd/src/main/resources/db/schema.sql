@@ -762,17 +762,20 @@ CREATE TABLE IF NOT EXISTS anc_schedule (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播直播排班';
 
 CREATE TABLE IF NOT EXISTS anc_fan (
-  id           BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
-  douyin_no    VARCHAR(40)  NOT NULL                COMMENT '粉丝抖音号',
-  nickname     VARCHAR(80)  NOT NULL DEFAULT ''     COMMENT '粉丝昵称',
-  live_start   DATETIME     NOT NULL                COMMENT '直播开始时间',
-  remark       VARCHAR(500) NOT NULL DEFAULT ''     COMMENT '备注',
-  create_by    VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
-  create_time  DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  update_by    VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
-  update_time  DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  is_active    TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
+  id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+  douyin_no        VARCHAR(40)  NOT NULL                COMMENT '粉丝抖音号；来自直播详情时为主播抖音号',
+  nickname         VARCHAR(80)  NOT NULL DEFAULT ''     COMMENT '粉丝昵称；来自直播详情时为直播账号',
+  live_start       DATETIME     NOT NULL                COMMENT '直播开始时间',
+  fan_count        INT          NOT NULL DEFAULT 1      COMMENT '新增人数。粉丝明细为 1，直播详情为当场新增粉丝',
+  live_session_id  BIGINT       NULL                    COMMENT '来源直播详情，空表示手工或粉丝明细',
+  remark           VARCHAR(500) NOT NULL DEFAULT ''     COMMENT '备注',
+  create_by        VARCHAR(50)  DEFAULT ''              COMMENT '创建者',
+  create_time      DATETIME     DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  update_by        VARCHAR(50)  DEFAULT ''              COMMENT '更新者',
+  update_time      DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  is_active        TINYINT      NOT NULL DEFAULT 1      COMMENT '1有效 0删除',
   PRIMARY KEY (id),
+  UNIQUE KEY uk_anc_fan_live_session (live_session_id),
   KEY idx_anc_fan_live (live_start)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='主播新增粉丝';
 

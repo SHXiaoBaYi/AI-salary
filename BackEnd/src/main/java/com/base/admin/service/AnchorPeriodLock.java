@@ -29,6 +29,11 @@ public class AnchorPeriodLock {
 
     private final JdbcTemplate jdbc;
 
+    /** 一次取出已发放的周，批量回写销售明细时不用逐行再查。 */
+    public Checker checker() {
+        return new Checker(paidWeeks());
+    }
+
     public boolean paid(LocalDate weekStart, String channelCode) {
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(1) FROM anc_week_close
@@ -226,6 +231,18 @@ public class AnchorPeriodLock {
 
     private static LocalDateTime time(Timestamp value) {
         return value == null ? null : value.toLocalDateTime();
+    }
+
+    public static final class Checker {
+        private final List<PaidWeek> weeks;
+
+        private Checker(List<PaidWeek> weeks) {
+            this.weeks = weeks;
+        }
+
+        public boolean sale(LocalDateTime time, String channelCode) {
+            return covers(weeks, time, channelCode);
+        }
     }
 
     private record PaidWeek(LocalDate weekStart, LocalDate weekEnd, String channelCode) {

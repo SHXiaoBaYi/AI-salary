@@ -44,6 +44,7 @@ public class AnchorLiveService {
 
     private final JdbcTemplate jdbc;
     private final AnchorPeriodLock periodLock;
+    private final AnchorRosterService anchorRosterService;
 
     public PageResult<AncRefundVO> pageRefunds(AncRefundQueryDTO query) {
         int pageNum = pageNum(query.getPageNum());
@@ -336,6 +337,52 @@ public class AnchorLiveService {
                 result.note(open + " 场开播时间对不上排班，还没有主播");
             }
         }
+        syncLiveFans();
+        anchorRosterService.syncSaleAnchors();
+        if (result != null) {
+            result.note("直播详情的新增粉丝已写入新增粉丝");
+        }
+    }
+
+    /** 每场直播详情的新增粉丝写成新增粉丝菜单里的一行，周核算按这个人数计。已发放的周不改。 */
+    @Transactional
+    public void syncLiveFans() {
+        String user = currentUser();
+        jdbc.update("""
+                INSERT INTO anc_fan
+                  (douyin_no, nickname, live_start, fan_count, live_session_id, remark, create_by, is_active)
+                SELECT CASE WHEN TRIM(s.douyin_no) = '' THEN LEFT(CONCAT('live-', s.id), 40) ELSE LEFT(s.douyin_no, 40) END,
+                       LEFT(s.account_name, 80), s.live_start, s.new_fan_count, s.id, '直播详情', ?, 1
+                FROM anc_live_session s
+                WHERE s.is_active = 1
+                  AND NOT EXISTS (
+                    SELECT 1 FROM anc_week_close c
+                    WHERE c.is_active = 1 AND c.pay_status = 1
+                      AND s.live_start >= c.week_start
+                      AND s.live_start < DATE_ADD(c.week_end, INTERVAL 1 DAY)
+                      AND (s.channel_code = '' OR s.channel_code = c.channel_code)
+                  )
+                ON DUPLICATE KEY UPDATE
+                  douyin_no = VALUES(douyin_no),
+                  nickname = VALUES(nickname),
+                  live_start = VALUES(live_start),
+                  fan_count = VALUES(fan_count),
+                  remark = '直播详情',
+                  is_active = 1,
+                  update_by = VALUES(create_by)
+                """, user);
+        jdbc.update("""
+                UPDATE anc_fan f
+                LEFT JOIN anc_live_session s ON s.id = f.live_session_id AND s.is_active = 1
+                SET f.is_active = 0, f.update_by = ?
+                WHERE f.is_active = 1 AND f.live_session_id IS NOT NULL AND s.id IS NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM anc_week_close c
+                    WHERE c.is_active = 1 AND c.pay_status = 1
+                      AND f.live_start >= c.week_start
+                      AND f.live_start < DATE_ADD(c.week_end, INTERVAL 1 DAY)
+                  )
+                """, user);
     }
 
     public PageResult<AncLiveSessionVO> pageLiveSessions(AncLiveQueryDTO query) {
@@ -394,17 +441,19 @@ public class AnchorLiveService {
         if (scheduleId != null && scheduleId > 0) {
             try {
                 periodLock.assertScheduleWritable(scheduleId, null, null, "");
+                Integer sum = jdbc.queryForObject("""
+                        SELECT COALESCE(SUM(new_fan_count), 0) FROM anc_live_session
+                        WHERE is_active = 1 AND schedule_id = ?
+                        """, Integer.class, scheduleId);
+                jdbc.update("""
+                        UPDATE anc_schedule SET summary_fan_count = ? WHERE id = ? AND is_active = 1
+                        """, sum == null ? 0 : sum, scheduleId);
             } catch (BusinessException locked) {
-                return;
+                // 排班所在周已发放，汇总不动。下面仍回写未发放订单的归属。
             }
-            Integer sum = jdbc.queryForObject("""
-                    SELECT COALESCE(SUM(new_fan_count), 0) FROM anc_live_session
-                    WHERE is_active = 1 AND schedule_id = ?
-                    """, Integer.class, scheduleId);
-            jdbc.update("""
-                    UPDATE anc_schedule SET summary_fan_count = ? WHERE id = ? AND is_active = 1
-                    """, sum == null ? 0 : sum, scheduleId);
         }
+        syncLiveFans();
+        anchorRosterService.syncSaleAnchors();
     }
 
     public PageResult<AncFanVO> pageFans(AncFanQueryDTO query) {
@@ -431,11 +480,12 @@ public class AnchorLiveService {
         pageArgs.add(pageSize);
         pageArgs.add((pageNum - 1L) * pageSize);
         List<AncFanVO> rows = jdbc.query("""
-                SELECT id, douyin_no, nickname, live_start, remark
+                SELECT id, douyin_no, nickname, live_start, fan_count, live_session_id, remark
                 FROM anc_fan
                 """ + where + " ORDER BY live_start DESC, id DESC LIMIT ? OFFSET ?",
                 (rs, row) -> mapFan(rs.getLong("id"), rs.getString("douyin_no"), rs.getString("nickname"),
-                        rs.getTimestamp("live_start"), rs.getString("remark")),
+                        rs.getTimestamp("live_start"), rs.getInt("fan_count"), rs.getObject("live_session_id"),
+                        rs.getString("remark")),
                 pageArgs.toArray());
         periodLock.markFans(rows);
         return new PageResult<>(total == null ? 0 : total, rows);
@@ -447,6 +497,7 @@ public class AnchorLiveService {
         Timestamp start = Timestamp.valueOf(dto.getLiveStart());
         String user = currentUser();
         periodLock.assertFanWritable(dto.getId(), dto.getLiveStart());
+        assertManualFan(dto.getId());
         if (dto.getId() == null) {
             jdbc.update("""
                     INSERT INTO anc_fan (douyin_no, nickname, live_start, remark, create_by, is_active)
@@ -467,6 +518,7 @@ public class AnchorLiveService {
     @Transactional
     public void deleteFan(Long id) {
         periodLock.assertFanWritable(id, null);
+        assertManualFan(id);
         int rows = jdbc.update("""
                 UPDATE anc_fan SET is_active = 0, update_by = ? WHERE id = ? AND is_active = 1
                 """, currentUser(), id);
@@ -484,9 +536,9 @@ public class AnchorLiveService {
             args.add(AnchorWeekCalculator.FAN_EXCLUDED_DOUYIN);
             starts.forEach(item -> args.add(Timestamp.valueOf(item)));
             jdbc.query("""
-                    SELECT live_start, COUNT(1) AS cnt
+                    SELECT live_start, SUM(fan_count) AS cnt
                     FROM anc_fan
-                    WHERE is_active = 1 AND douyin_no <> ? AND live_start IN (""" + marks + """
+                    WHERE is_active = 1 AND live_session_id IS NULL AND douyin_no <> ? AND live_start IN (""" + marks + """
                     )
                     GROUP BY live_start
                     """, rs -> {
@@ -657,13 +709,32 @@ public class AnchorLiveService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private static AncFanVO mapFan(long id, String douyinNo, String nickname, Timestamp liveStart, String remark) {
+    private void assertManualFan(Long id) {
+        if (id == null || id <= 0) {
+            return;
+        }
+        List<Long> rows = jdbc.query("""
+                SELECT live_session_id FROM anc_fan WHERE id = ? AND is_active = 1
+                """, (rs, row) -> {
+            long liveId = rs.getLong("live_session_id");
+            return rs.wasNull() ? null : liveId;
+        }, id);
+        if (!rows.isEmpty() && rows.get(0) != null && rows.get(0) > 0) {
+            throw new BusinessException("这条新增粉丝来自直播详情，请改直播详情里的新增粉丝");
+        }
+    }
+
+    private static AncFanVO mapFan(long id, String douyinNo, String nickname, Timestamp liveStart,
+                                   int fanCount, Object liveSessionId, String remark) {
         AncFanVO vo = new AncFanVO();
         vo.setId(id);
+        boolean fromLive = liveSessionId != null;
         vo.setDouyinNo(douyinNo);
         vo.setNickname(nickname);
         vo.setLiveStart(liveStart == null ? null : liveStart.toLocalDateTime());
-        vo.setExcluded(AnchorWeekCalculator.excludedFan(douyinNo));
+        vo.setFanCount(fanCount);
+        vo.setFromLive(fromLive);
+        vo.setExcluded(!fromLive && AnchorWeekCalculator.excludedFan(douyinNo));
         vo.setRemark(remark);
         return vo;
     }

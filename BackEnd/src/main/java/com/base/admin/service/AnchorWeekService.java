@@ -114,6 +114,7 @@ public class AnchorWeekService {
         Map<String, BigDecimal> refunds = agreedRefunds(sales.stream().map(SaleRow::subOrderNo).distinct().toList());
         List<Session> sessions = widenByLiveEnd(loadSessions(from, to), loadLiveEnds(from, to));
         Map<LocalDateTime, Integer> rawFans = loadRawFans(from, to);
+        Map<Long, Integer> menuFans = loadMenuFans(from, to);
         Map<Long, Integer> liveFans = loadLiveFans(from, to);
         boolean tiersApply = tiersApply(channel, start, end);
 
@@ -168,8 +169,9 @@ public class AnchorWeekService {
                 .toList();
         Map<Long, FanAcc> fans = new HashMap<>();
         for (Session session : fanSessions) {
+            Integer menu = menuFans.get(session.id());
             Integer live = liveFans.get(session.id());
-            int raw = live != null ? live : rawFans.getOrDefault(session.start(), 0);
+            int raw = menu != null ? menu : live != null ? live : rawFans.getOrDefault(session.start(), 0);
             FanUse use = AnchorWeekCalculator.fansForSession(raw, session.summaryFanCount(), session.confirmedFanCount());
             FanAcc acc = fans.computeIfAbsent(session.anchorId(), id -> new FanAcc());
             acc.raw += use.raw();
@@ -551,9 +553,10 @@ public class AnchorWeekService {
     private Map<LocalDateTime, Integer> loadRawFans(LocalDateTime from, LocalDateTime to) {
         Map<LocalDateTime, Integer> raw = new HashMap<>();
         jdbc.query("""
-                SELECT live_start, COUNT(1) AS cnt
+                SELECT live_start, SUM(fan_count) AS cnt
                 FROM anc_fan
-                WHERE is_active = 1 AND douyin_no <> ? AND live_start >= ? AND live_start < ?
+                WHERE is_active = 1 AND live_session_id IS NULL AND douyin_no <> ?
+                  AND live_start >= ? AND live_start < ?
                 GROUP BY live_start
                 """, rs -> {
             Timestamp start = rs.getTimestamp("live_start");
@@ -561,6 +564,20 @@ public class AnchorWeekService {
                 raw.put(start.toLocalDateTime(), rs.getInt("cnt"));
             }
         }, AnchorWeekCalculator.FAN_EXCLUDED_DOUYIN, Timestamp.valueOf(from), Timestamp.valueOf(to));
+        return raw;
+    }
+
+    private Map<Long, Integer> loadMenuFans(LocalDateTime from, LocalDateTime to) {
+        Map<Long, Integer> raw = new HashMap<>();
+        jdbc.query("""
+                SELECT s.schedule_id, SUM(f.fan_count) AS cnt
+                FROM anc_fan f
+                JOIN anc_live_session s ON s.id = f.live_session_id AND s.is_active = 1
+                WHERE f.is_active = 1 AND s.schedule_id > 0 AND f.live_start >= ? AND f.live_start < ?
+                GROUP BY s.schedule_id
+                """, rs -> {
+            raw.put(rs.getLong("schedule_id"), rs.getInt("cnt"));
+        }, Timestamp.valueOf(from), Timestamp.valueOf(to));
         return raw;
     }
 

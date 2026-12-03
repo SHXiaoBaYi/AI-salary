@@ -15,15 +15,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -34,6 +44,16 @@ public class AnchorRosterService {
     private static final Set<String> CATEGORIES = Set.of(
             "premium", "cold", "combo", "cooked", "produce", "other", "trial");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String SALE_FROM = """
+            FROM anc_sale_line s
+            LEFT JOIN anc_anchor a ON a.id = s.anchor_id AND a.is_active = 1
+            """;
+    private static final String SALE_SELECT = """
+            SELECT s.id, s.parent_order_no, s.sub_order_no, s.pay_time, s.product_name, s.spec,
+                   s.standard_name, s.category, s.qty, s.unit_price, s.payable, s.freight, s.refund_amount,
+                   s.net_amount, s.order_status, s.talent_id, s.talent_name, s.after_sale_status, s.traffic_type,
+                   s.anchor_id, a.anchor_name, s.channel_code, s.shop_name, s.remark
+            """;
 
     private final JdbcTemplate jdbc;
     private final AnchorPeriodLock periodLock;
@@ -137,8 +157,74 @@ public class AnchorRosterService {
     public PageResult<AncSaleLineVO> pageSales(AncSaleLineQueryDTO query) {
         int pageNum = pageNum(query.getPageNum());
         int pageSize = pageSize(query.getPageSize());
+        SaleFilter filter = saleFilter(query);
+        Long total = jdbc.queryForObject("SELECT COUNT(1) " + SALE_FROM + filter.where, Long.class, filter.args.toArray());
+        List<Object> pageArgs = new ArrayList<>(filter.args);
+        pageArgs.add(pageSize);
+        pageArgs.add((pageNum - 1L) * pageSize);
+        List<AncSaleLineVO> rows = jdbc.query(SALE_SELECT + SALE_FROM + filter.where
+                        + " ORDER BY s.pay_time DESC, s.id DESC LIMIT ? OFFSET ?",
+                (rs, row) -> mapSale(rs), pageArgs.toArray());
+        periodLock.markSales(rows);
+        return new PageResult<>(total == null ? 0 : total, rows);
+    }
+
+    public byte[] exportSales(AncSaleLineQueryDTO query) {
+        SaleFilter filter = saleFilter(query);
+        List<AncSaleLineVO> rows = jdbc.query(SALE_SELECT + SALE_FROM + filter.where
+                        + " ORDER BY s.pay_time DESC, s.id DESC",
+                (rs, row) -> mapSale(rs), filter.args.toArray());
+        String[] headers = {
+                "子订单编号", "主订单编号", "支付时间", "选购商品", "标准品名", "商品分类", "规格",
+                "数量", "应付", "运费", "退款", "净销售额", "达人ID", "达人昵称", "归属主播",
+                "流量体裁", "售后状态", "订单状态", "渠道", "店铺"
+        };
+        try (SXSSFWorkbook wb = new SXSSFWorkbook(200); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            wb.setCompressTempFiles(true);
+            Sheet sheet = wb.createSheet("销售明细");
+            Row head = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) {
+                head.createCell(i).setCellValue(headers[i]);
+            }
+            int index = 1;
+            for (AncSaleLineVO row : rows) {
+                Row line = sheet.createRow(index++);
+                int col = 0;
+                line.createCell(col++).setCellValue(text(row.getSubOrderNo()));
+                line.createCell(col++).setCellValue(text(row.getParentOrderNo()));
+                line.createCell(col++).setCellValue(row.getPayTime() == null ? "" : TIME.format(row.getPayTime()));
+                line.createCell(col++).setCellValue(text(row.getProductName()));
+                line.createCell(col++).setCellValue(text(row.getStandardName()));
+                line.createCell(col++).setCellValue(text(row.getCategoryLabel()));
+                line.createCell(col++).setCellValue(text(row.getSpec()));
+                moneyCell(line, col++, row.getQty());
+                moneyCell(line, col++, row.getPayable());
+                moneyCell(line, col++, row.getFreight());
+                moneyCell(line, col++, row.getRefundAmount());
+                moneyCell(line, col++, row.getNetAmount());
+                line.createCell(col++).setCellValue(text(row.getTalentId()));
+                line.createCell(col++).setCellValue(text(row.getTalentName()));
+                line.createCell(col++).setCellValue(StringUtils.hasText(row.getAnchorName()) ? row.getAnchorName() : "未归属");
+                line.createCell(col++).setCellValue(text(row.getTrafficType()));
+                line.createCell(col++).setCellValue(text(row.getAfterSaleStatus()));
+                line.createCell(col++).setCellValue(text(row.getOrderStatus()));
+                line.createCell(col++).setCellValue(text(row.getChannelLabel()));
+                line.createCell(col).setCellValue(text(row.getShopName()));
+            }
+            wb.write(out);
+            wb.dispose();
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new BusinessException("导出销售明细失败");
+        }
+    }
+
+    private SaleFilter saleFilter(AncSaleLineQueryDTO query) {
         StringBuilder where = new StringBuilder(" WHERE s.is_active = 1");
         List<Object> args = new ArrayList<>();
+        if (query == null) {
+            return new SaleFilter(where.toString(), args);
+        }
         if (StringUtils.hasText(query.getSubOrderNo())) {
             where.append(" AND s.sub_order_no LIKE ?");
             args.add("%" + query.getSubOrderNo().trim() + "%");
@@ -177,53 +263,47 @@ public class AnchorRosterService {
             where.append(" AND s.pay_time <= ?");
             args.add(Timestamp.valueOf(end));
         }
-        String from = """
-                FROM anc_sale_line s
-                LEFT JOIN anc_anchor a ON a.id = s.anchor_id AND a.is_active = 1
-                """;
-        Long total = jdbc.queryForObject("SELECT COUNT(1) " + from + where, Long.class, args.toArray());
-        List<Object> pageArgs = new ArrayList<>(args);
-        pageArgs.add(pageSize);
-        pageArgs.add((pageNum - 1L) * pageSize);
-        List<AncSaleLineVO> rows = jdbc.query("""
-                SELECT s.id, s.parent_order_no, s.sub_order_no, s.pay_time, s.product_name, s.spec,
-                       s.standard_name, s.category, s.qty, s.unit_price, s.payable, s.freight, s.refund_amount,
-                       s.net_amount, s.order_status, s.talent_id, s.talent_name, s.after_sale_status, s.traffic_type,
-                       s.anchor_id, a.anchor_name, s.channel_code, s.shop_name, s.remark
-                """ + from + where + " ORDER BY s.pay_time DESC, s.id DESC LIMIT ? OFFSET ?",
-                (rs, row) -> {
-                    AncSaleLineVO vo = new AncSaleLineVO();
-                    vo.setId(rs.getLong("id"));
-                    vo.setParentOrderNo(rs.getString("parent_order_no"));
-                    vo.setSubOrderNo(rs.getString("sub_order_no"));
-                    Timestamp payTime = rs.getTimestamp("pay_time");
-                    vo.setPayTime(payTime == null ? null : payTime.toLocalDateTime());
-                    vo.setProductName(rs.getString("product_name"));
-                    vo.setSpec(rs.getString("spec"));
-                    vo.setStandardName(rs.getString("standard_name"));
-                    vo.setCategory(rs.getString("category"));
-                    vo.setCategoryLabel(AnchorCommissionCalculator.categoryLabel(vo.getCategory()));
-                    vo.setQty(rs.getBigDecimal("qty"));
-                    vo.setUnitPrice(rs.getBigDecimal("unit_price"));
-                    vo.setPayable(rs.getBigDecimal("payable"));
-                    vo.setFreight(rs.getBigDecimal("freight"));
-                    vo.setRefundAmount(rs.getBigDecimal("refund_amount"));
-                    vo.setNetAmount(rs.getBigDecimal("net_amount"));
-                    vo.setOrderStatus(rs.getString("order_status"));
-                    vo.setTalentId(rs.getString("talent_id"));
-                    vo.setTalentName(rs.getString("talent_name"));
-                    vo.setAfterSaleStatus(rs.getString("after_sale_status"));
-                    vo.setTrafficType(rs.getString("traffic_type"));
-                    vo.setAnchorId(rs.getLong("anchor_id"));
-                    vo.setAnchorName(rs.getString("anchor_name"));
-                    vo.setChannelCode(rs.getString("channel_code"));
-                    vo.setChannelLabel(channelLabel(vo.getChannelCode()));
-                    vo.setShopName(rs.getString("shop_name"));
-                    vo.setRemark(rs.getString("remark"));
-                    return vo;
-                }, pageArgs.toArray());
-        periodLock.markSales(rows);
-        return new PageResult<>(total == null ? 0 : total, rows);
+        return new SaleFilter(where.toString(), args);
+    }
+
+    private AncSaleLineVO mapSale(ResultSet rs) throws SQLException {
+        AncSaleLineVO vo = new AncSaleLineVO();
+        vo.setId(rs.getLong("id"));
+        vo.setParentOrderNo(rs.getString("parent_order_no"));
+        vo.setSubOrderNo(rs.getString("sub_order_no"));
+        Timestamp payTime = rs.getTimestamp("pay_time");
+        vo.setPayTime(payTime == null ? null : payTime.toLocalDateTime());
+        vo.setProductName(rs.getString("product_name"));
+        vo.setSpec(rs.getString("spec"));
+        vo.setStandardName(rs.getString("standard_name"));
+        vo.setCategory(rs.getString("category"));
+        vo.setCategoryLabel(AnchorCommissionCalculator.categoryLabel(vo.getCategory()));
+        vo.setQty(rs.getBigDecimal("qty"));
+        vo.setUnitPrice(rs.getBigDecimal("unit_price"));
+        vo.setPayable(rs.getBigDecimal("payable"));
+        vo.setFreight(rs.getBigDecimal("freight"));
+        vo.setRefundAmount(rs.getBigDecimal("refund_amount"));
+        vo.setNetAmount(rs.getBigDecimal("net_amount"));
+        vo.setOrderStatus(rs.getString("order_status"));
+        vo.setTalentId(rs.getString("talent_id"));
+        vo.setTalentName(rs.getString("talent_name"));
+        vo.setAfterSaleStatus(rs.getString("after_sale_status"));
+        vo.setTrafficType(rs.getString("traffic_type"));
+        vo.setAnchorId(rs.getLong("anchor_id"));
+        vo.setAnchorName(rs.getString("anchor_name"));
+        vo.setChannelCode(rs.getString("channel_code"));
+        vo.setChannelLabel(channelLabel(vo.getChannelCode()));
+        vo.setShopName(rs.getString("shop_name"));
+        vo.setRemark(rs.getString("remark"));
+        return vo;
+    }
+
+    private static void moneyCell(Row line, int col, BigDecimal value) {
+        if (value == null) {
+            line.createCell(col).setCellValue("");
+            return;
+        }
+        line.createCell(col).setCellValue(value.doubleValue());
     }
 
     @Transactional
@@ -275,6 +355,74 @@ public class AnchorRosterService {
                 resolved.shopName(), remark, user, dto.getId());
         if (rows == 0) {
             throw new BusinessException("销售明细不存在");
+        }
+        syncSaleAnchors();
+    }
+
+    /**
+     * 按周核算的规则回写归属主播：支付时间落在排班内，渠道一致时取开播更晚的一场。
+     * 实际下播晚于排班时，下播按直播详情。对不上排班的不改。已发放的不改。
+     */
+    @Transactional
+    public void syncSaleAnchors() {
+        List<AnchorWeekCalculator.Session> sessions = jdbc.query("""
+                SELECT id, anchor_id, channel_code, live_start, live_end
+                FROM anc_schedule WHERE is_active = 1
+                """, (rs, row) -> new AnchorWeekCalculator.Session(
+                rs.getLong("id"), rs.getLong("anchor_id"), rs.getString("channel_code"),
+                time(rs.getTimestamp("live_start")), time(rs.getTimestamp("live_end")), null, null));
+        Map<Long, LocalDateTime> liveEnds = new HashMap<>();
+        jdbc.query("""
+                SELECT schedule_id, MAX(live_end) AS live_end
+                FROM anc_live_session
+                WHERE is_active = 1 AND schedule_id > 0
+                GROUP BY schedule_id
+                """, rs -> {
+            LocalDateTime end = time(rs.getTimestamp("live_end"));
+            if (end != null) {
+                liveEnds.put(rs.getLong("schedule_id"), end);
+            }
+        });
+        List<AnchorWeekCalculator.Session> widened = sessions.stream().map(session -> {
+            LocalDateTime liveEnd = liveEnds.get(session.id());
+            if (liveEnd != null && session.end() != null && liveEnd.isAfter(session.end())) {
+                return new AnchorWeekCalculator.Session(session.id(), session.anchorId(), session.channelCode(),
+                        session.start(), liveEnd, null, null);
+            }
+            return session;
+        }).toList();
+        AnchorPeriodLock.Checker paid = periodLock.checker();
+        Map<Long, List<Long>> changes = new HashMap<>();
+        jdbc.query("""
+                SELECT id, pay_time, channel_code, anchor_id
+                FROM anc_sale_line
+                WHERE is_active = 1 AND traffic_type = ? AND pay_time IS NOT NULL
+                """, rs -> {
+            LocalDateTime payTime = time(rs.getTimestamp("pay_time"));
+            String channel = rs.getString("channel_code");
+            if (paid.sale(payTime, channel)) {
+                return;
+            }
+            long current = rs.getLong("anchor_id");
+            long next = AnchorWeekCalculator.attribute(payTime, channel, widened).anchorId();
+            if (next > 0 && next != current) {
+                changes.computeIfAbsent(next, id -> new ArrayList<>()).add(rs.getLong("id"));
+            }
+        }, AnchorWeekCalculator.TRAFFIC_LIVE);
+        String user = currentUser();
+        for (Map.Entry<Long, List<Long>> entry : changes.entrySet()) {
+            List<Long> ids = entry.getValue();
+            for (int i = 0; i < ids.size(); i += 400) {
+                List<Long> part = ids.subList(i, Math.min(i + 400, ids.size()));
+                String marks = String.join(",", part.stream().map(id -> "?").toList());
+                List<Object> args = new ArrayList<>();
+                args.add(entry.getKey());
+                args.add(user);
+                args.addAll(part);
+                jdbc.update("""
+                        UPDATE anc_sale_line SET anchor_id = ?, update_by = ?
+                        WHERE is_active = 1 AND id IN (""" + marks + ")", args.toArray());
+            }
         }
     }
 
@@ -412,6 +560,10 @@ public class AnchorRosterService {
     private record MappedProduct(String name, String category, int locked) {
     }
 
+    private static LocalDateTime time(Timestamp value) {
+        return value == null ? null : value.toLocalDateTime();
+    }
+
     private static String text(String value) {
         return value == null ? "" : value.trim();
     }
@@ -430,5 +582,8 @@ public class AnchorRosterService {
     }
 
     private record ResolvedAnchor(Long anchorId, String talentId, String talentName, String channelCode, String shopName) {
+    }
+
+    private record SaleFilter(String where, List<Object> args) {
     }
 }

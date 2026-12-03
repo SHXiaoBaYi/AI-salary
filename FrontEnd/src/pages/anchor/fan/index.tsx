@@ -58,6 +58,8 @@ const AnchorFanPage = memo(function AnchorFanPage() {
       render: (_, row) =>
         row.commissionLocked ? (
           <Tag>已发放</Tag>
+        ) : row.fromLive ? (
+          <Tag>直播详情</Tag>
         ) : (
           <ActionButtons
             items={[
@@ -92,6 +94,20 @@ const AnchorFanPage = memo(function AnchorFanPage() {
     },
     { title: '昵称', dataIndex: 'nickname', search: false, ellipsis: true },
     {
+      title: '新增人数',
+      dataIndex: 'fanCount',
+      width: 100,
+      search: false,
+      render: (_, row) => row.fanCount ?? 1,
+    },
+    {
+      title: '来源',
+      dataIndex: 'fromLive',
+      width: 110,
+      search: false,
+      render: (_, row) => (row.fromLive ? '直播详情' : '粉丝明细'),
+    },
+    {
       title: '直播开始',
       dataIndex: 'liveRange',
       valueType: 'dateTimeRange',
@@ -109,11 +125,14 @@ const AnchorFanPage = memo(function AnchorFanPage() {
 
   return (
     <>
+      <p className='mb-3 text-sm text-neutral-500'>
+        直播详情里的新增粉丝按场次写到这里，一行就是一场，人数是那场的新增粉丝。周核算用这个人数。标成直播详情的行要回直播详情改。
+      </p>
       <BaseProTable<AncFan>
         rowKey='id'
         actionRef={actionRef}
         columns={columns}
-        scroll={{ x: 900 }}
+        scroll={{ x: 1100 }}
         headerTitle='新增粉丝'
         toolBarRender={() => [
           <AnchorExcelButton
@@ -145,7 +164,8 @@ const AnchorFanPage = memo(function AnchorFanPage() {
         destroyOnHidden
       >
         <p className='mb-3 text-sm text-neutral-500'>
-          直播开始时间要对上排班的开播时间。抖音号 {EXCLUDED} 会留下，但核算时剔除，这个剔除只作用于粉丝。
+          直播详情里的新增粉丝按场次写到这里，周核算用这个人数。手工添加的是单个粉丝，直播开始时间要对上排班的开播时间。抖音号{' '}
+          {EXCLUDED} 会留下，但核算时剔除，这个剔除只作用于粉丝明细。
         </p>
         <Form
           form={form}

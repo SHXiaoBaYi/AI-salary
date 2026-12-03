@@ -52,6 +52,7 @@ public class AnchorImportService {
     private final AiChatService aiChatService;
     private final ObjectMapper objectMapper;
     private final AnchorLiveService anchorLiveService;
+    private final AnchorRosterService anchorRosterService;
 
     public byte[] template(String type) {
         try {
@@ -199,6 +200,7 @@ public class AnchorImportService {
             }
         }
         noteAnchors(anchors, result);
+        anchorRosterService.syncSaleAnchors();
     }
 
     private void importRefunds(Workbook wb, AncImportResultVO result) {

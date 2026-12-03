@@ -15,6 +15,7 @@ com\base\admin\domain\vo\UserInfoVO$UserInfoVOBuilder.class
 com\base\admin\domain\vo\UserImportResultVO$UserImportErrorVO.class
 com\base\admin\domain\dto\AncFanQueryDTO.class
 com\base\admin\util\QueryWrappers.class
+com\base\admin\service\AnchorRosterService$SaleFilter.class
 com\base\admin\mapper\SysUserOnlineMapper.class
 com\base\admin\service\impl\SysMenuServiceImpl.class
 com\base\admin\domain\vo\SysAiProviderTestVO.class
@@ -212,6 +213,7 @@ com\base\admin\controller\SysDingTalkController.class
 com\base\admin\config\AiProperties.class
 com\base\admin\domain\entity\SysRole.class
 com\base\admin\domain\dto\PayGradeDTO.class
+com\base\admin\service\AnchorPeriodLock$Checker.class
 com\base\admin\controller\AnchorWeekController.class
 com\base\admin\domain\dto\AncProductMapDTO.class
 com\base\admin\domain\vo\UserVO.class

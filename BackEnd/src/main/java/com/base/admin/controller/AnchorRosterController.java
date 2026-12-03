@@ -13,6 +13,7 @@ import com.base.admin.domain.vo.AncSaleLineVO;
 import com.base.admin.service.AnchorRosterService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,6 +24,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Tag(name = "主播档案与销售明细", description = "主播管理、抖店直播子订单")
@@ -70,6 +74,18 @@ public class AnchorRosterController {
     @RequiresPermission("payroll:anchor:list")
     public Result<PageResult<AncSaleLineVO>> pageSales(@RequestBody(required = false) AncSaleLineQueryDTO query) {
         return Result.ok(anchorRosterService.pageSales(query == null ? new AncSaleLineQueryDTO() : query));
+    }
+
+    @Operation(summary = "按筛选导出全部销售明细")
+    @PostMapping("/sales/export")
+    @RequiresPermission("payroll:anchor:list")
+    public void exportSales(@RequestBody(required = false) AncSaleLineQueryDTO query,
+                            HttpServletResponse response) throws IOException {
+        byte[] body = anchorRosterService.exportSales(query == null ? new AncSaleLineQueryDTO() : query);
+        String fileName = URLEncoder.encode("销售明细.xlsx", StandardCharsets.UTF_8).replace("+", "%20");
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + fileName);
+        response.getOutputStream().write(body);
     }
 
     @Operation(summary = "保存销售明细")
